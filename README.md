@@ -69,6 +69,6 @@ GS-EC-DOCUMENT-PORTAL/
 
 ## Tech Stack (Configured)
 
-- **Backend:** Java 21, Spring Boot 4.2.1 (Web, Security, Data JPA, Validation, Mail), Flyway, PostgreSQL (`backend/pom.xml`)
+- **Backend:** Java 25, Spring Boot 4.2.1 (Web, Security, Data JPA, Validation, Mail), Flyway, PostgreSQL (`backend/pom.xml`)
 - **Frontend:** Scaffolded with `vite.config.js`, `App.jsx`, and `main.jsx` (`frontend/`)
 - **Environment:** Copy `.env.example` to `.env` and configure PostgreSQL credentials (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`). `.env` is excluded via `.gitignore`.
