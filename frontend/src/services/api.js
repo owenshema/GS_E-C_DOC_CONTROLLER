@@ -1,0 +1,184 @@
+function authorizationHeader(credentials) {
+  const value = `${credentials.username}:${credentials.password}`;
+  const bytes = new TextEncoder().encode(value);
+  const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join('');
+  return `Basic ${btoa(binary)}`;
+}
+
+async function request(path, credentials, options = {}) {
+  const response = await fetch(path, {
+    method: options.method ?? 'GET',
+    body: options.body,
+    credentials: 'omit',
+    headers: {
+      Authorization: authorizationHeader(credentials),
+      ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+    },
+  });
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      throw new Error('Sign-in failed. Check the email and password.');
+    }
+
+    let message = `Request failed (${response.status}).`;
+    try {
+      const error = await response.json();
+      message = error.message ?? error.detail ?? message;
+    } catch {
+      // Keep the HTTP status message when the server does not return JSON.
+    }
+    throw new Error(message);
+  }
+
+  if (response.status === 204) {
+    return null;
+  }
+  return response.json();
+}
+
+export function listFolders(credentials) {
+  return request('/api/folders', credentials);
+}
+
+export function createFolder(credentials, name) {
+  return request('/api/folders', credentials, {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  });
+}
+
+export function updateFolder(credentials, id, name) {
+  return request(`/api/folders/${encodeURIComponent(id)}`, credentials, {
+    method: 'PUT',
+    body: JSON.stringify({ name }),
+  });
+}
+
+export function deleteFolder(credentials, id) {
+  return request(`/api/folders/${encodeURIComponent(id)}`, credentials, { method: 'DELETE' });
+}
+
+export function listNotifications(credentials) {
+  return request('/api/notifications', credentials);
+}
+
+export function markNotificationRead(credentials, id) {
+  return request(`/api/notifications/${encodeURIComponent(id)}/read`, credentials, { method: 'PUT' });
+}
+
+export function getCurrentUser(credentials) {
+  return request('/api/auth/me', credentials);
+}
+
+export function updateProfile(credentials, profile) {
+  return request('/api/auth/profile', credentials, {
+    method: 'PUT',
+    body: JSON.stringify(profile),
+  });
+}
+
+export function listUsers(credentials) {
+  return request('/api/admin/users', credentials);
+}
+
+export function createUser(credentials, email, displayName) {
+  return request('/api/admin/users', credentials, {
+    method: 'POST',
+    body: JSON.stringify({ email, displayName }),
+  });
+}
+
+export function resetUserPassword(credentials, id) {
+  return request(`/api/admin/users/${encodeURIComponent(id)}/reset-password`, credentials, { method: 'POST' });
+}
+
+export function changePassword(credentials, currentPassword, newPassword) {
+  return request('/api/auth/password', credentials, {
+    method: 'PUT',
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+}
+
+export function listDocuments(credentials, { search = '', folderId = '' } = {}) {
+  const params = new URLSearchParams();
+  if (search.trim()) params.set('search', search.trim());
+  if (folderId) params.set('folderId', folderId);
+  const query = params.size ? `?${params.toString()}` : '';
+  return request(`/api/documents${query}`, credentials);
+}
+
+export function uploadDocument(credentials, file, folderId, description) {
+  const body = new FormData();
+  body.append('file', file);
+  body.append('folderId', folderId);
+  body.append('description', description);
+  return request('/api/documents', credentials, { method: 'POST', body });
+}
+
+export function moveDocument(credentials, id, folderId) {
+  return request(`/api/documents/${encodeURIComponent(id)}/folder`, credentials, {
+    method: 'PUT',
+    body: JSON.stringify({ folderId }),
+  });
+}
+
+export function listInbox(credentials) {
+  return request('/api/messages/inbox', credentials);
+}
+
+export function listSentMessages(credentials) {
+  return request('/api/messages/sent', credentials);
+}
+
+export function listContacts(credentials) {
+  return request('/api/messages/contacts', credentials);
+}
+
+export function markMessageRead(credentials, id) {
+  return request(`/api/messages/${encodeURIComponent(id)}/read`, credentials, { method: 'PUT' });
+}
+
+export function sendMessage(credentials, { to, subject, body, file, documentId }) {
+  const form = new FormData();
+  to.forEach((address) => form.append('to', address));
+  form.append('subject', subject);
+  form.append('body', body);
+  if (file) form.append('file', file);
+  if (documentId) form.append('documentId', documentId);
+  return request('/api/messages', credentials, { method: 'POST', body: form });
+}
+
+export function forwardDocument(credentials, id, recipients) {
+  return request(`/api/documents/${encodeURIComponent(id)}/forward`, credentials, {
+    method: 'POST',
+    body: JSON.stringify({ recipients }),
+  });
+}
+
+export function deleteDocument(credentials, id) {
+  return request(`/api/documents/${encodeURIComponent(id)}`, credentials, { method: 'DELETE' });
+}
+
+export function downloadDocument(credentials, id) {
+  return download(`/api/documents/${encodeURIComponent(id)}/download`, credentials);
+}
+
+export function downloadAttachment(credentials, messageId) {
+  return download(`/api/messages/${encodeURIComponent(messageId)}/attachment`, credentials);
+}
+
+async function download(path, credentials) {
+  const response = await fetch(path, {
+    credentials: 'omit',
+    headers: { Authorization: authorizationHeader(credentials) },
+  });
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      throw new Error('Your sign-in has expired. Sign in again.');
+    }
+    throw new Error(`Could not download the document (${response.status}).`);
+  }
+  return response.blob();
+}
