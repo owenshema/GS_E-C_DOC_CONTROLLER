@@ -60,7 +60,7 @@ public class MailService {
             JavaMailSender mailSender = mailSenderProvider.getObject();
             var message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(
-                    message, email.attachment() != null, StandardCharsets.UTF_8.name());
+                    message, email.attachment() != null || email.html() != null, StandardCharsets.UTF_8.name());
             helper.setFrom(fromAddress, email.fromName());
             String[] recipients = email.recipients().toArray(String[]::new);
             if (email.blindCopy()) {
@@ -72,7 +72,11 @@ public class MailService {
                 helper.setReplyTo(email.replyTo());
             }
             helper.setSubject(email.subject());
-            helper.setText(email.text(), false);
+            if (email.html() == null) {
+                helper.setText(email.text(), false);
+            } else {
+                helper.setText(email.text(), email.html());
+            }
             if (email.attachment() != null) {
                 helper.addAttachment(email.attachmentName(), email.attachment());
             }
@@ -93,7 +97,21 @@ public class MailService {
             String replyTo,
             String subject,
             String text,
+            String html,
             String attachmentName,
             Resource attachment) {
+
+        /** A plain text email. */
+        public Email(
+                Collection<String> recipients,
+                boolean blindCopy,
+                String fromName,
+                String replyTo,
+                String subject,
+                String text,
+                String attachmentName,
+                Resource attachment) {
+            this(recipients, blindCopy, fromName, replyTo, subject, text, null, attachmentName, attachment);
+        }
     }
 }

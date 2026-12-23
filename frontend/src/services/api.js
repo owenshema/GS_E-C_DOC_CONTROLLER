@@ -5,20 +5,21 @@ function authorizationHeader(credentials) {
   return `Basic ${btoa(binary)}`;
 }
 
+/** `credentials` is null for the few requests made before sign-in. */
 async function request(path, credentials, options = {}) {
   const response = await fetch(path, {
     method: options.method ?? 'GET',
     body: options.body,
     credentials: 'omit',
     headers: {
-      Authorization: authorizationHeader(credentials),
+      ...(credentials ? { Authorization: authorizationHeader(credentials) } : {}),
       ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
     },
   });
 
   if (!response.ok) {
     if (response.status === 401) {
-      throw new Error('Sign-in failed. Check the email and password.');
+      throw new Error('Sign-in failed. Check the email and password. If they are correct, contact your administrator.');
     }
 
     let message = `Request failed (${response.status}).`;
@@ -91,6 +92,25 @@ export function createUser(credentials, email, displayName) {
 
 export function resetUserPassword(credentials, id) {
   return request(`/api/admin/users/${encodeURIComponent(id)}/reset-password`, credentials, { method: 'POST' });
+}
+
+export function resendInvitation(credentials, id) {
+  return request(`/api/admin/users/${encodeURIComponent(id)}/invitation`, credentials, { method: 'POST' });
+}
+
+export function setUserEnabled(credentials, id, enabled) {
+  return request(`/api/admin/users/${encodeURIComponent(id)}/enabled`, credentials, {
+    method: 'PUT',
+    body: JSON.stringify({ enabled }),
+  });
+}
+
+export function lookupInvitation(token) {
+  return request('/api/invitations/lookup', null, { method: 'POST', body: JSON.stringify({ token }) });
+}
+
+export function acceptInvitation(token, password) {
+  return request('/api/invitations/accept', null, { method: 'POST', body: JSON.stringify({ token, password }) });
 }
 
 export function changePassword(credentials, currentPassword, newPassword) {

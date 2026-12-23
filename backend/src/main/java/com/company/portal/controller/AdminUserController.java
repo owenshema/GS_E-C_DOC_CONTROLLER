@@ -10,6 +10,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.company.portal.dto.UserCreateRequest;
 import com.company.portal.dto.UserDto;
+import com.company.portal.dto.UserEnabledRequest;
 import com.company.portal.service.PortalUserService;
 
 @RestController
@@ -44,5 +46,19 @@ public class AdminUserController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void resetPassword(@PathVariable UUID id, Authentication authentication) {
         userService.resetPassword(id, authentication.getName());
+    }
+
+    @PostMapping("/{id}/invitation")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void resendInvitation(@PathVariable UUID id) {
+        userService.resendInvitation(id);
+    }
+
+    @PutMapping("/{id}/enabled")
+    public UserDto setEnabled(
+            @PathVariable UUID id,
+            @Valid @RequestBody UserEnabledRequest request,
+            Authentication authentication) {
+        return userService.setEnabled(id, request.enabled(), authentication.getName());
     }
 }

@@ -119,9 +119,9 @@ To share the portal on the office network, stop `npm run dev` and use `npm run s
 
 The document workflow stores file bytes in `backend/uploads/` by default and document metadata in PostgreSQL. Set `PORTAL_STORAGE_LOCATION` to change the storage directory. Uploads are limited to 25 MB. Set `PORTAL_ADMIN_USERNAME` and `PORTAL_ADMIN_PASSWORD` in `.env` before the first backend startup to create the initial administrator; use a unique password of at least 12 characters and no more than 72 UTF-8 bytes. The bootstrap credentials are only used when the database has no admin account. `PORTAL_ADMIN_USERNAME` must be an email address.
 
-Usernames are email addresses. When an admin creates an account, the portal generates a temporary password and emails it to the new user; if the email cannot be sent, the account is not created. Accounts from before this change keep their old username until they add an email in Settings, which then becomes their username.
+Usernames are email addresses. When an admin creates an account, the new user is emailed a link to create their own password. The link works once and expires after 72 hours; admins can send a new one. If the email cannot be sent, the account is not created. Accounts from before this change keep their old username until they add an email in Settings, which then becomes their username.
 
-Admins can reset a user's password from the user list; the new temporary password is emailed to that user.
+Admins can reset a user's password from the user list; the new temporary password is emailed to that user. They can also disable and re-enable accounts, except their own. A disabled user is refused from their next request.
 
 Every document belongs to a folder, records who uploaded it, and can have an optional description. All signed-in users can see every folder and document, but only the uploader or an admin can delete a document. Any user can create folders, choose the folder when uploading, and move documents between folders. Only admins can rename or delete folders, and only empty folders can be deleted.
 

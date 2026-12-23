@@ -37,26 +37,78 @@ class PortalUserServiceTest {
     }
 
     @Test
-    void createsRegularUserAndEmailsTheGeneratedPassword() {
-        when(userRepository.saveAndFlush(any(PortalUser.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+    void invitesANewUserToCreateTheirOwnPasswordOnce() {
+        PortalUser user = createInvitedUser();
+        String token = invitationToken();
+        when(userRepository.findByInviteTokenHash(user.getInviteTokenHash())).thenReturn(Optional.of(user));
 
-        var created = userService.createUser(" Alice@Example.com ", "");
+        assertThat(user.getUsername()).isEqualTo("alice@example.com");
+        assertThat(user.getRole()).isEqualTo(PortalUserRole.USER);
+        assertThat(user.getInviteTokenHash()).doesNotContain(token);
+        assertThat(userService.getInvitation(token).username()).isEqualTo("alice@example.com");
+        assertThatThrownBy(() -> userService.acceptInvitation(token, "short")).hasMessageContaining("12 characters");
+        assertThat(user.isInvitePending()).isTrue();
 
-        assertThat(created.username()).isEqualTo("alice@example.com");
-        assertThat(created.displayName()).isEqualTo("alice");
-        assertThat(created.email()).isEqualTo("alice@example.com");
-        assertThat(created.preferredLanguage()).isEqualTo("en");
-        assertThat(created.role()).isEqualTo("USER");
-        var savedUser = org.mockito.ArgumentCaptor.forClass(PortalUser.class);
-        verify(userRepository).saveAndFlush(savedUser.capture());
+        userService.acceptInvitation(token, "a-long-new-password");
+
+        assertThat(passwordEncoder.matches("a-long-new-password", user.getPasswordHash())).isTrue();
+        assertThat(user.isInvitePending()).isFalse();
+        assertThatThrownBy(() -> userService.acceptInvitation(token, "another-long-password"))
+                .hasMessageContaining("expired or was already used");
+    }
+
+    @Test
+    void refusesExpiredInvitationsAndThoseOfDisabledUsers() {
+        PortalUser user = createInvitedUser();
+        String token = invitationToken();
+        when(userRepository.findByInviteTokenHash(user.getInviteTokenHash())).thenReturn(Optional.of(user));
+
+        user.setEnabled(false);
+        assertThatThrownBy(() -> userService.getInvitation(token)).hasMessageContaining("expired");
+        user.setEnabled(true);
+        user.invite(user.getInviteTokenHash(), java.time.Instant.now().minusSeconds(1));
+        assertThatThrownBy(() -> userService.acceptInvitation(token, "a-long-new-password"))
+                .hasMessageContaining("expired");
+    }
+
+    @Test
+    void invitationEmailEscapesTheDisplayName() {
+        when(userRepository.saveAndFlush(any(PortalUser.class))).thenAnswer(call -> call.getArgument(0));
+
+        userService.createUser("alice@example.com", "<b>Alice</b>");
+
+        var email = org.mockito.ArgumentCaptor.forClass(MailService.Email.class);
+        verify(mailService).send(email.capture());
+        assertThat(email.getValue().html()).contains("&lt;b&gt;Alice&lt;/b&gt;").doesNotContain("<b>Alice");
+    }
+
+    @Test
+    void adminsCanDisableOthersButNotThemselves() {
+        java.util.UUID id = java.util.UUID.randomUUID();
+        PortalUser user = new PortalUser("alice@example.com", "Alice", "hash", PortalUserRole.ADMIN);
+        when(userRepository.findById(id)).thenReturn(Optional.of(user));
+
+        assertThatThrownBy(() -> userService.setEnabled(id, false, "Alice@example.com"))
+                .hasMessageContaining("own account");
+        assertThat(userService.setEnabled(id, false, "admin@example.com").enabled()).isFalse();
+        assertThatThrownBy(() -> userService.resetPassword(id, "admin@example.com")).hasMessageContaining("Enable");
+        assertThat(userService.setEnabled(id, true, "admin@example.com").enabled()).isTrue();
+    }
+
+    private PortalUser createInvitedUser() {
+        when(userRepository.saveAndFlush(any(PortalUser.class))).thenAnswer(call -> call.getArgument(0));
+        userService.createUser(" Alice@Example.com ", "");
+        var saved = org.mockito.ArgumentCaptor.forClass(PortalUser.class);
+        verify(userRepository).saveAndFlush(saved.capture());
+        return saved.getValue();
+    }
+
+    private String invitationToken() {
         var email = org.mockito.ArgumentCaptor.forClass(MailService.Email.class);
         verify(mailService).send(email.capture());
         assertThat(email.getValue().recipients()).containsExactly("alice@example.com");
-        String text = email.getValue().text();
-        String password = text.split("Temporary password: ")[1].split("\n")[0];
-        assertThat(password).hasSize(16);
-        assertThat(passwordEncoder.matches(password, savedUser.getValue().getPasswordHash())).isTrue();
+        assertThat(email.getValue().text()).doesNotContain("Temporary password");
+        return email.getValue().text().split("http://portal.test/#invite=")[1].split("\n")[0];
     }
 
     @Test

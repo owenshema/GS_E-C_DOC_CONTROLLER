@@ -11,6 +11,7 @@ public record UserDto(
         String preferredLanguage,
         String role,
         boolean enabled,
+        boolean invitePending,
         Instant createdAt,
         Instant passwordChangedAt) {
 }

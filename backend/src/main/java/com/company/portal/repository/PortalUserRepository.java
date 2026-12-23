@@ -12,6 +12,8 @@ public interface PortalUserRepository extends JpaRepository<PortalUser, java.uti
 
     Optional<PortalUser> findByUsernameIgnoreCase(String username);
 
+    Optional<PortalUser> findByInviteTokenHash(String inviteTokenHash);
+
     boolean existsByUsernameIgnoreCase(String username);
 
     boolean existsByRole(PortalUserRole role);

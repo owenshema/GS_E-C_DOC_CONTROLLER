@@ -49,6 +49,13 @@ public class PortalUser {
     @Column(name = "password_changed_at", nullable = false)
     private Instant passwordChangedAt;
 
+    /** Hash of the invitation link's code, or null once the user has created a password. */
+    @Column(name = "invite_token_hash", length = 64, unique = true)
+    private String inviteTokenHash;
+
+    @Column(name = "invite_expires_at")
+    private Instant inviteExpiresAt;
+
     protected PortalUser() {
     }
 
@@ -67,6 +74,25 @@ public class PortalUser {
     public void changePassword(String passwordHash) {
         this.passwordHash = passwordHash;
         this.passwordChangedAt = Instant.now();
+        this.inviteTokenHash = null;
+        this.inviteExpiresAt = null;
+    }
+
+    public void invite(String tokenHash, Instant expiresAt) {
+        this.inviteTokenHash = tokenHash;
+        this.inviteExpiresAt = expiresAt;
+    }
+
+    public boolean isInvitePending() {
+        return inviteTokenHash != null;
+    }
+
+    public boolean canAcceptInvite() {
+        return enabled && inviteExpiresAt != null && Instant.now().isBefore(inviteExpiresAt);
+    }
+
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
     }
 
     public void switchToEmailUsername(String email) {
@@ -109,6 +135,10 @@ public class PortalUser {
 
     public boolean isEnabled() {
         return enabled;
+    }
+
+    public String getInviteTokenHash() {
+        return inviteTokenHash;
     }
 
     public Instant getCreatedAt() {

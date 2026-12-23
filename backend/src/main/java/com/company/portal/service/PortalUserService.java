@@ -1,8 +1,16 @@
 package com.company.portal.service;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -13,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.company.portal.dto.InvitationDto;
 import com.company.portal.dto.UserDto;
 import com.company.portal.entity.PortalUser;
 import com.company.portal.entity.PortalUserRole;
@@ -27,6 +36,7 @@ public class PortalUserService {
     // Characters that are easy to confuse, such as 0/O and 1/l/I, are left out.
     private static final String TEMPORARY_PASSWORD_CHARACTERS =
             "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+    private static final Duration INVITATION_LIFETIME = Duration.ofHours(72);
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final PortalUserRepository userRepository;
@@ -86,29 +96,124 @@ public class PortalUserService {
     }
 
     /**
-     * Creates an account with a generated password and emails it to the new user. If the email cannot be
-     * sent the account is rolled back, because nobody else ever sees the password.
+     * Creates an account and emails its owner a link to create their own password. If the email cannot be
+     * sent the account is rolled back, because the link is not shown to anyone else.
      */
     @Transactional
     public UserDto createUser(String submittedEmail, String submittedDisplayName) {
         mailService.requireConfigured();
-        String password = generatePassword();
-        UserDto user = create(submittedEmail, submittedDisplayName, password, PortalUserRole.USER);
+        // Nobody knows this password; it only keeps the account closed until the invitation is accepted.
+        PortalUser user = create(submittedEmail, submittedDisplayName, generatePassword(), PortalUserRole.USER);
+        sendInvitation(user);
+        return toDto(user);
+    }
+
+    /** Emails a new link. The previous one stops working. */
+    @Transactional
+    public void resendInvitation(UUID id) {
+        mailService.requireConfigured();
+        PortalUser user = requireUser(id);
+        requireEnabled(user);
+        if (!user.isInvitePending()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This user has already created a password.");
+        }
+        sendInvitation(user);
+    }
+
+    @Transactional(readOnly = true)
+    public InvitationDto getInvitation(String token) {
+        PortalUser user = requireInvitation(token);
+        return new InvitationDto(user.getUsername(), user.getDisplayName());
+    }
+
+    @Transactional
+    public void acceptInvitation(String token, String password) {
+        PortalUser user = requireInvitation(token);
+        validatePassword(password);
+        user.changePassword(passwordEncoder.encode(password));
+    }
+
+    /** Disabled accounts are refused from their next request and are left out of new notifications. */
+    @Transactional
+    public UserDto setEnabled(UUID id, boolean enabled, String adminUsername) {
+        PortalUser user = requireUser(id);
+        // This also guarantees that at least one working admin account always remains.
+        if (!enabled && user.getUsername().equalsIgnoreCase(adminUsername)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot disable your own account.");
+        }
+        user.setEnabled(enabled);
+        return toDto(user);
+    }
+
+    private void sendInvitation(PortalUser user) {
+        byte[] bytes = new byte[32];
+        RANDOM.nextBytes(bytes);
+        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        user.invite(hashToken(token), Instant.now().plus(INVITATION_LIFETIME));
+        userRepository.flush();
+        // After "#", so the browser never sends the code as part of the page address.
+        String link = portalUrl.replaceAll("/+$", "") + "/#invite=" + token;
+        send(user, "Create your GS E&C Document Portal password", new EmailTemplate(
+                "Welcome to the GS E&C Document Portal",
+                user.getDisplayName(),
+                List.of("An administrator has created an account for you on the GS E&C Document Portal, the shared "
+                        + "workspace for project documents. To get started, please create your password."),
+                details("Your username", user.getUsername()),
+                "Create your password",
+                link,
+                List.of("This link works once and expires in " + INVITATION_LIFETIME.toHours()
+                                + " hours. If it has expired, ask your administrator to send a new one.",
+                        "Keep this email private. If you were not expecting it, you can ignore it.")));
+    }
+
+    private PortalUser requireInvitation(String token) {
+        return userRepository.findByInviteTokenHash(hashToken(token))
+                .filter(PortalUser::canAcceptInvite)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.GONE,
+                        "This invitation link has expired or was already used. "
+                                + "Ask your administrator to send a new one."));
+    }
+
+    private PortalUser requireUser(UUID id) {
+        return userRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User account not found."));
+    }
+
+    private static void requireEnabled(PortalUser user) {
+        if (!user.isEnabled()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enable this account first.");
+        }
+    }
+
+    private static String hashToken(String token) {
+        try {
+            return HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    private static Map<String, String> details(String... labelsAndValues) {
+        Map<String, String> details = new LinkedHashMap<>();
+        for (int index = 0; index < labelsAndValues.length; index += 2) {
+            details.put(labelsAndValues[index], labelsAndValues[index + 1]);
+        }
+        return details;
+    }
+
+    private void send(PortalUser user, String subject, EmailTemplate template) {
         mailService.send(new MailService.Email(
-                List.of(user.username()),
+                List.of(user.getUsername()),
                 false,
                 "GS E&C Document Portal",
                 null,
-                "Your GS E&C Document Portal account",
-                "Hello " + user.displayName() + ",\n\n"
-                        + "An account has been created for you on the GS E&C Document Portal.\n\n"
-                        + "Portal: " + portalUrl + "\n"
-                        + "Username: " + user.username() + "\n"
-                        + "Temporary password: " + password + "\n\n"
-                        + "Please change this password in Settings after you sign in.",
+                subject,
+                template.text(),
+                template.html(),
                 null,
                 null));
-        return user;
     }
 
     /**
@@ -118,8 +223,7 @@ public class PortalUserService {
     @Transactional
     public void resetPassword(UUID id, String adminUsername) {
         mailService.requireConfigured();
-        PortalUser user = userRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User account not found."));
+        PortalUser user = requireUser(id);
         if (user.getUsername().equalsIgnoreCase(adminUsername)) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST, "Change your own password in Settings.");
@@ -128,24 +232,23 @@ public class PortalUserService {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST, "This account has no email address, so a password cannot be sent.");
         }
+        requireEnabled(user);
+        if (user.isInvitePending()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "This user has not created a password yet. Resend the invitation instead.");
+        }
         String password = generatePassword();
         user.changePassword(passwordEncoder.encode(password));
         userRepository.flush();
-        mailService.send(new MailService.Email(
-                List.of(user.getUsername()),
-                false,
-                "GS E&C Document Portal",
-                null,
-                "Your GS E&C Document Portal password was reset",
-                "Hello " + user.getDisplayName() + ",\n\n"
-                        + "An administrator has reset your password for the GS E&C Document Portal. "
-                        + "Your old password no longer works.\n\n"
-                        + "Portal: " + portalUrl + "\n"
-                        + "Username: " + user.getUsername() + "\n"
-                        + "Temporary password: " + password + "\n\n"
-                        + "Please change this password in Settings after you sign in.",
-                null,
-                null));
+        send(user, "Your GS E&C Document Portal password was reset", new EmailTemplate(
+                "Your password was reset",
+                user.getDisplayName(),
+                List.of("An administrator has reset your password for the GS E&C Document Portal. "
+                        + "Your old password no longer works. Sign in with the temporary password below."),
+                details("Username", user.getUsername(), "Temporary password", password),
+                "Sign in to the portal",
+                portalUrl,
+                List.of("Please change this password in Settings after you sign in.")));
     }
 
     @Transactional
@@ -204,7 +307,7 @@ public class PortalUserService {
         return password.toString();
     }
 
-    private UserDto create(
+    private PortalUser create(
             String submittedEmail, String submittedDisplayName, String password, PortalUserRole role) {
         String username = EmailAddresses.normalize(submittedEmail);
         requireValidEmail(username);
@@ -222,12 +325,11 @@ public class PortalUserService {
         }
 
         try {
-            PortalUser user = userRepository.saveAndFlush(new PortalUser(
+            return userRepository.saveAndFlush(new PortalUser(
                     username,
                     displayName,
                     passwordEncoder.encode(password),
                     role));
-            return toDto(user);
         } catch (DataIntegrityViolationException exception) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "A user with that email already exists.", exception);
         }
@@ -252,6 +354,7 @@ public class PortalUserService {
                 user.getPreferredLanguage(),
                 user.getRole().name(),
                 user.isEnabled(),
+                user.isInvitePending(),
                 user.getCreatedAt(),
                 user.getPasswordChangedAt());
     }

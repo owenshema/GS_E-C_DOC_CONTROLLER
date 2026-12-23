@@ -15,6 +15,10 @@
   --success-soft: #ebf8f1;
   --success-border: #c5ead6;
   --navbar: #0c4c7b;
+  --sidebar: #072c49;
+  --sidebar-line: #1d5480;
+  --topbar-line: #4b9bd6;
+  --topbar-shadow: 0 4px 16px rgb(7 44 73 / 26%);
   --navbar-active: #1a6ba6;
   --navbar-text: #dbe9f5;
 }
@@ -35,7 +39,11 @@
   --success-text: #8fe0b8;
   --success-soft: #163528;
   --success-border: #2a5b45;
-  --navbar: #0b365a;
+  --navbar: #10436c;
+  --sidebar: #081b2c;
+  --sidebar-line: #23435f;
+  --topbar-line: #2f76ab;
+  --topbar-shadow: 0 4px 18px rgb(0 0 0 / 45%);
   --navbar-active: #175a8d;
 }
 
@@ -3079,4 +3087,99 @@ a {
   .dashboard-cards .admin-users {
     transition: none;
   }
+}
+
+/* The sidebar is a deep, flat panel; the top bar is a lighter bar raised above the page */
+.sidebar {
+  padding-top: 0;
+  background: var(--sidebar);
+  border-right: 1px solid var(--sidebar-line);
+}
+
+.sidebar-toggle {
+  margin: 13px 0;
+}
+
+.sidebar .brand {
+  margin: 0 -12px;
+  padding: 16px 14px;
+  border-top: 1px solid var(--sidebar-line);
+  border-bottom: 1px solid var(--sidebar-line);
+}
+
+.sidebar .nav-label {
+  margin-top: 22px;
+}
+
+.sidebar .nav-item.active {
+  box-shadow: inset 3px 0 0 var(--topbar-line);
+}
+
+.topbar {
+  border-bottom: 2px solid var(--topbar-line);
+  box-shadow: var(--topbar-shadow);
+}
+
+.topbar-path {
+  font-weight: 600;
+}
+
+.topbar .text-button {
+  padding-left: 16px;
+  border-left: 1px solid rgb(255 255 255 / 28%);
+}
+
+/* User accounts and invitations */
+.user-status {
+  display: inline-block;
+  padding: 3px 9px;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.user-status.active {
+  color: var(--success-text);
+  background: var(--success-soft);
+  border-color: var(--success-border);
+}
+
+.user-status.disabled {
+  color: var(--error-text);
+  background: var(--accent-soft);
+  border-color: var(--error-border);
+}
+
+.user-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.user-actions .secondary-button {
+  white-space: nowrap;
+}
+
+.danger-button,
+.danger-button:hover:not(:disabled) {
+  color: var(--error-text);
+  border-color: var(--error-border);
+}
+
+.login-button:not(:has(span)) {
+  justify-content: center;
+}
+
+.invite-help {
+  margin: 6px 0 0;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.login-card input[readonly] {
+  opacity: 0.75;
 }

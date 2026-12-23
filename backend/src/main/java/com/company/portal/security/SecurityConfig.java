@@ -25,6 +25,9 @@ public class SecurityConfig {
                         // The portal page itself, when the backend serves it (see Dockerfile.render).
                         .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**", "/gs-ec-logo.png")
                         .permitAll()
+                        // For invited people who have no password yet; the emailed code is checked instead.
+                        .requestMatchers(HttpMethod.POST, "/api/invitations/lookup", "/api/invitations/accept")
+                        .permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/departments", "/api/teams")
                         .hasRole("ADMIN")

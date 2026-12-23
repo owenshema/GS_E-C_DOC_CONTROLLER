@@ -19,16 +19,20 @@ import {
   markMessageRead,
   markNotificationRead,
   moveDocument,
+  resendInvitation,
   resetUserPassword,
   sendMessage,
+  setUserEnabled,
   uploadDocument,
   updateProfile,
   updateFolder,
 } from './services/api';
 import { translate } from './i18n';
+import AcceptInvite from './components/AcceptInvite';
 import Inbox from './components/Inbox';
 import NoticeBar from './components/NoticeBar';
 import NotificationBell from './components/NotificationBell';
+import PasswordField from './components/PasswordField';
 import ThemeToggle from './components/ThemeToggle';
 import useRaisedCard from './hooks/useRaisedCard';
 import useTheme from './hooks/useTheme';
@@ -52,6 +56,11 @@ function readMenuExpanded() {
   }
 }
 
+function userStatus(user) {
+  if (!user.enabled) return 'disabled';
+  return user.invitePending ? 'invited' : 'active';
+}
+
 function formatBytes(bytes) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -66,13 +75,28 @@ function formatDate(value, language = 'en') {
   }).format(new Date(value));
 }
 
+function readInviteToken() {
+  return new URLSearchParams(window.location.hash.slice(1)).get('invite') ?? '';
+}
+
 function Login({ onLogin, theme, onToggleTheme }) {
+  const [inviteToken, setInviteToken] = useState(readInviteToken);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [showForgotHelp, setShowForgotHelp] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    const readAgain = () => setInviteToken(readInviteToken());
+    window.addEventListener('hashchange', readAgain);
+    return () => window.removeEventListener('hashchange', readAgain);
+  }, []);
+
+  function closeInvite() {
+    window.history.replaceState(null, '', window.location.pathname);
+    setInviteToken('');
+  }
 
   async function submit(event) {
     event.preventDefault();
@@ -100,6 +124,9 @@ function Login({ onLogin, theme, onToggleTheme }) {
           <p>Document Portal</p>
           <span>Secure workspace for shared project documents</span>
         </aside>
+        {inviteToken ? (
+          <AcceptInvite key={inviteToken} onClose={closeInvite} onLogin={onLogin} token={inviteToken} />
+        ) : (
         <form className="login-card" onSubmit={submit}>
           <h1>Sign in</h1>
           <p className="login-copy">Access the GS E&amp;C document portal.</p>
@@ -112,30 +139,13 @@ function Login({ onLogin, theme, onToggleTheme }) {
             required
             value={username}
           />
-          <label className="field-label" htmlFor="password">Password</label>
-          <div className="password-field">
-            <input
-              autoComplete="current-password"
-              id="password"
-              onChange={(event) => setPassword(event.target.value)}
-              required
-              type={showPassword ? 'text' : 'password'}
-              value={password}
-            />
-            <button
-              aria-label={showPassword ? 'Hide password' : 'Show password'}
-              className="password-eye"
-              onClick={() => setShowPassword((value) => !value)}
-              title={showPassword ? 'Hide password' : 'Show password'}
-              type="button"
-            >
-              <svg aria-hidden="true" fill="none" height="19" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" viewBox="0 0 24 24" width="19">
-                <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" strokeLinejoin="round" />
-                <circle cx="12" cy="12" r="3" />
-                {showPassword && <path d="M4 4l16 16" />}
-              </svg>
-            </button>
-          </div>
+          <PasswordField
+            autoComplete="current-password"
+            id="password"
+            label="Password"
+            onChange={(event) => setPassword(event.target.value)}
+            value={password}
+          />
           <button
             aria-expanded={showForgotHelp}
             className="forgot-password"
@@ -155,6 +165,7 @@ function Login({ onLogin, theme, onToggleTheme }) {
           </button>
           <p className="login-help">Need an account? Contact your administrator.</p>
         </form>
+        )}
       </div>
       <footer className="login-footer">© {new Date().getFullYear()} GS E&amp;C · All rights reserved</footer>
     </main>
@@ -417,6 +428,30 @@ export default function App() {
         await resetUserPassword(credentials, user.id);
         return t('passwordReset', { name: user.username });
       }),
+    });
+  }
+
+  function handleResendInvitation(user) {
+    return runAction(async () => {
+      await resendInvitation(credentials, user.id);
+      return t('invitationSent', { name: user.username });
+    });
+  }
+
+  function handleSetEnabled(user, enabled) {
+    const change = () => runAction(async () => {
+      await setUserEnabled(credentials, user.id, enabled);
+      return t(enabled ? 'accountEnabled' : 'accountDisabled', { name: user.username });
+    });
+    if (enabled) {
+      change();
+      return;
+    }
+    setNotice({
+      type: 'confirm',
+      text: t('disableConfirm', { name: user.username }),
+      confirmLabel: t('disableAccount'),
+      onConfirm: change,
     });
   }
 
@@ -852,20 +887,33 @@ export default function App() {
                           <td>{user.username}</td>
                           <td>{user.displayName || user.username}</td>
                           <td>{user.role === 'ADMIN' ? t('adminRole') : t('userRole')}</td>
-                          <td>{user.enabled ? t('active') : t('disabled')}</td>
+                          <td><span className={`user-status ${userStatus(user)}`}>{t(userStatus(user))}</span></td>
                           <td>{formatDate(user.createdAt, language)}</td>
-                          <td>{formatDate(user.passwordChangedAt, language)}</td>
+                          <td>{user.invitePending ? '—' : formatDate(user.passwordChangedAt, language)}</td>
                           <td>
-                            {user.id !== account.id && (user.username.includes('@') ? (
-                              <button
-                                className="secondary-button"
-                                disabled={busy}
-                                onClick={() => handleResetPassword(user)}
-                                type="button"
-                              >
-                                {t('resetPassword')}
-                              </button>
-                            ) : t('noEmailYet'))}
+                            {user.id !== account.id && (
+                              <div className="user-actions">
+                                {user.enabled && user.invitePending && (
+                                  <button className="secondary-button" disabled={busy} onClick={() => handleResendInvitation(user)} type="button">
+                                    {t('resendInvitation')}
+                                  </button>
+                                )}
+                                {user.enabled && !user.invitePending && user.username.includes('@') && (
+                                  <button className="secondary-button" disabled={busy} onClick={() => handleResetPassword(user)} type="button">
+                                    {t('resetPassword')}
+                                  </button>
+                                )}
+                                {!user.username.includes('@') && <span>{t('noEmailYet')}</span>}
+                                <button
+                                  className={`secondary-button ${user.enabled ? 'danger-button' : ''}`}
+                                  disabled={busy}
+                                  onClick={() => handleSetEnabled(user, !user.enabled)}
+                                  type="button"
+                                >
+                                  {t(user.enabled ? 'disableAccount' : 'enableAccount')}
+                                </button>
+                              </div>
+                            )}
                           </td>
                         </tr>
                       ))}
