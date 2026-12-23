@@ -121,6 +121,8 @@ The document workflow stores file bytes in `backend/uploads/` by default and doc
 
 Usernames are email addresses. When an admin creates an account, the new user is emailed a link to create their own password. The link works once and expires after 72 hours; admins can send a new one. If the email cannot be sent, the account is not created. Accounts from before this change keep their old username until they add an email in Settings, which then becomes their username.
 
+**Folder uploads:** on the Documents page a user can choose a whole folder. Its subfolders are recreated and its files uploaded one at a time (25 MB each); choosing the same folder again skips files that are already there. These uploads do not notify other users. `PORTAL_STORAGE_LIMIT_MB` refuses new files above a database size when files are stored in the database.
+
 Admins can reset a user's password from the user list; the new temporary password is emailed to that user. They can also disable and re-enable accounts, except their own. A disabled user is refused from their next request.
 
 Every document belongs to a folder, records who uploaded it, and can have an optional description. All signed-in users can see every folder and document, but only the uploader or an admin can delete a document. Any user can create folders, choose the folder when uploading, and move documents between folders. Only admins can rename or delete folders, and only empty folders can be deleted.

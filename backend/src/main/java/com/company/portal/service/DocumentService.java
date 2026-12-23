@@ -70,9 +70,14 @@ public class DocumentService {
         return documents.stream().map(this::toDto).toList();
     }
 
+    /** Folder uploads turn off `notifyUsers`, so that hundreds of files do not flood everyone. */
     @Transactional
     public DocumentDto upload(
-            MultipartFile file, UUID folderId, String submittedDescription, String uploaderUsername) {
+            MultipartFile file,
+            UUID folderId,
+            String submittedDescription,
+            String uploaderUsername,
+            boolean notifyUsers) {
         if (file == null || file.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a non-empty file.");
         }
@@ -120,7 +125,9 @@ public class DocumentService {
                 uploader);
         try {
             PortalDocument savedDocument = documentRepository.saveAndFlush(document);
-            notificationService.createForDocument(savedDocument);
+            if (notifyUsers) {
+                notificationService.createForDocument(savedDocument);
+            }
             return toDto(savedDocument);
         } catch (DataAccessException exception) {
             try {

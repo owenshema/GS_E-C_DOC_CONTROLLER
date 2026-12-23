@@ -73,7 +73,7 @@ class DocumentServiceTest {
                 "text/plain",
                 "file contents".getBytes(StandardCharsets.UTF_8));
 
-        var uploaded = documentService.upload(file, folderId, "Project specification", "alice@example.com");
+        var uploaded = documentService.upload(file, folderId, "Project specification", "alice@example.com", true);
 
         assertThat(uploaded.originalFilename()).isEqualTo("spec.txt");
         assertThat(uploaded.sizeBytes()).isEqualTo(file.getSize());
@@ -100,7 +100,7 @@ class DocumentServiceTest {
                 "text/plain",
                 "file contents".getBytes(StandardCharsets.UTF_8));
 
-        assertThatThrownBy(() -> documentService.upload(file, folderId, "Project specification", "alice@example.com"))
+        assertThatThrownBy(() -> documentService.upload(file, folderId, "Project specification", "alice@example.com", true))
                 .isInstanceOf(DataIntegrityViolationException.class);
 
         try (var storedFiles = Files.list(storageDirectory)) {
@@ -119,7 +119,7 @@ class DocumentServiceTest {
                 "text/plain",
                 "file contents".getBytes(StandardCharsets.UTF_8));
 
-        assertThatThrownBy(() -> documentService.upload(file, folderId, "Project specification", "alice@example.com"))
+        assertThatThrownBy(() -> documentService.upload(file, folderId, "Project specification", "alice@example.com", true))
                 .isInstanceOf(ResponseStatusException.class);
 
         try (var storedFiles = Files.list(storageDirectory)) {
@@ -172,8 +172,8 @@ class DocumentServiceTest {
                 "text/plain",
                 "file contents".getBytes(StandardCharsets.UTF_8));
 
-        assertThat(documentService.upload(file, folderId, "  ", "alice@example.com").description()).isEmpty();
-        assertThat(documentService.upload(file, folderId, null, "alice@example.com").description()).isEmpty();
+        assertThat(documentService.upload(file, folderId, "  ", "alice@example.com", true).description()).isEmpty();
+        assertThat(documentService.upload(file, folderId, null, "alice@example.com", true).description()).isEmpty();
     }
 
     @Test
@@ -184,7 +184,7 @@ class DocumentServiceTest {
                 "text/plain",
                 "file contents".getBytes(StandardCharsets.UTF_8));
 
-        assertThatThrownBy(() -> documentService.upload(file, null, "Project specification", "alice@example.com"))
+        assertThatThrownBy(() -> documentService.upload(file, null, "Project specification", "alice@example.com", true))
                 .isInstanceOf(ResponseStatusException.class);
 
         try (var storedFiles = Files.list(storageDirectory)) {

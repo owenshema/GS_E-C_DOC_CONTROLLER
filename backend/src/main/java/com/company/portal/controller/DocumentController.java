@@ -63,9 +63,11 @@ public class DocumentController {
             @RequestParam("file") MultipartFile file,
             @RequestParam UUID folderId,
             @RequestParam(required = false, defaultValue = "") String description,
+            @RequestParam(required = false, defaultValue = "true") boolean notify,
             Authentication authentication) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(documentService.upload(file, folderId, description, authentication.getName()));
+                .body(documentService.upload(
+                        file, folderId, description, authentication.getName(), notify));
     }
 
     @PutMapping("/{id}/folder")

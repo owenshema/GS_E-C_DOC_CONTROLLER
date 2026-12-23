@@ -19,7 +19,10 @@ async function request(path, credentials, options = {}) {
 
   if (!response.ok) {
     if (response.status === 401) {
-      throw new Error('Sign-in failed. Check the email and password. If they are correct, contact your administrator.');
+      throw Object.assign(
+        new Error('Sign-in failed. Check the email and password. If they are correct, contact your administrator.'),
+        { status: 401 },
+      );
     }
 
     let message = `Request failed (${response.status}).`;
@@ -29,7 +32,7 @@ async function request(path, credentials, options = {}) {
     } catch {
       // Keep the HTTP status message when the server does not return JSON.
     }
-    throw new Error(message);
+    throw Object.assign(new Error(message), { status: response.status });
   }
 
   if (response.status === 204) {
@@ -46,6 +49,13 @@ export function createFolder(credentials, name) {
   return request('/api/folders', credentials, {
     method: 'POST',
     body: JSON.stringify({ name }),
+  });
+}
+
+export function createFolderPaths(credentials, parentId, paths) {
+  return request('/api/folders/paths', credentials, {
+    method: 'POST',
+    body: JSON.stringify({ parentId, paths }),
   });
 }
 
@@ -128,11 +138,12 @@ export function listDocuments(credentials, { search = '', folderId = '' } = {}) 
   return request(`/api/documents${query}`, credentials);
 }
 
-export function uploadDocument(credentials, file, folderId, description) {
+export function uploadDocument(credentials, file, folderId, description, { notify = true } = {}) {
   const body = new FormData();
   body.append('file', file);
   body.append('folderId', folderId);
   body.append('description', description);
+  body.append('notify', notify);
   return request('/api/documents', credentials, { method: 'POST', body });
 }
 

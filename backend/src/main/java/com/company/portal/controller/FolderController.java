@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.company.portal.dto.FolderCreateRequest;
 import com.company.portal.dto.FolderDto;
+import com.company.portal.dto.FolderPathsRequest;
 import com.company.portal.service.FolderService;
 
 @RestController
@@ -39,6 +40,12 @@ public class FolderController {
     @ResponseStatus(HttpStatus.CREATED)
     public FolderDto create(@Valid @RequestBody FolderCreateRequest request) {
         return folderService.create(request.name());
+    }
+
+    /** Prepares the folders for uploading a whole folder. */
+    @PostMapping("/paths")
+    public List<UUID> createPaths(@Valid @RequestBody FolderPathsRequest request) {
+        return folderService.createPaths(request.parentId(), request.paths());
     }
 
     @PutMapping("/{id}")

@@ -27,8 +27,10 @@ import {
   updateProfile,
   updateFolder,
 } from './services/api';
+import { folderAndSubfolders, folderDepth, folderPath } from './folders';
 import { translate } from './i18n';
 import AcceptInvite from './components/AcceptInvite';
+import FolderUpload from './components/FolderUpload';
 import Inbox from './components/Inbox';
 import NoticeBar from './components/NoticeBar';
 import NotificationBell from './components/NotificationBell';
@@ -46,6 +48,7 @@ const PREVIEWABLE_TYPES = new Set([
   'text/plain',
 ]);
 
+const DOCUMENTS_PER_PAGE = 50;
 const MENU_STORAGE_KEY = 'portal-menu-expanded';
 
 function readMenuExpanded() {
@@ -192,6 +195,7 @@ export default function App() {
   const [selectedFolder, setSelectedFolder] = useState('');
   const [selectedFile, setSelectedFile] = useState(null);
   const [uploadFolder, setUploadFolder] = useState('');
+  const [documentLimit, setDocumentLimit] = useState(DOCUMENTS_PER_PAGE);
   const [description, setDescription] = useState('');
   const [newFolderName, setNewFolderName] = useState('');
   const [activeFolderId, setActiveFolderId] = useState('');
@@ -216,10 +220,11 @@ export default function App() {
   const isAdmin = account?.role === 'ADMIN';
   const t = (key, values) => translate(language, key, values);
   const unreadMessages = inbox.filter((message) => !message.readAt);
+  const selectedFolderIds = folderAndSubfolders(folders, selectedFolder);
   const visibleDocuments = documents.filter((document) => {
     const matchesSearch = !search.trim()
       || document.originalFilename.toLowerCase().includes(search.trim().toLowerCase());
-    const matchesFolder = !selectedFolder || document.folderId === selectedFolder;
+    const matchesFolder = !selectedFolder || selectedFolderIds.has(document.folderId);
     return matchesSearch && matchesFolder;
   });
 
@@ -820,7 +825,7 @@ export default function App() {
                     <div className="live-document-copy">
                       <strong>{document.originalFilename}</strong>
                       <span>
-                        {document.folderName} · {formatDate(document.uploadedAt, language)}
+                        {folderPath(folders, document)} · {formatDate(document.uploadedAt, language)}
                         {' · '}{t('uploadedByName', { name: document.uploadedBy ?? t('notRecorded') })}
                       </span>
                       <small>{document.description || t('noDescription')}</small>
@@ -925,6 +930,17 @@ export default function App() {
           </div>
         )}
 
+        {/* Stays mounted on every page, so that moving around the portal does not stop an upload. */}
+        <div hidden={page !== 'documents'}>
+          <FolderUpload
+            credentials={credentials}
+            folders={folders}
+            formatBytes={formatBytes}
+            onFinished={() => setRefreshKey((value) => value + 1)}
+            t={t}
+          />
+        </div>
+
         {page === 'documents' && (
           <>
             <section className="upload-card" aria-labelledby="upload-title">
@@ -955,7 +971,7 @@ export default function App() {
                     value={uploadFolder}
                   >
                     <option value="">{t('selectFolder')}</option>
-                    {folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
+                    {folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.path}</option>)}
                   </select>
                 </label>
                 <label className="description-field">
@@ -993,7 +1009,7 @@ export default function App() {
                     <span className="visually-hidden">{t('filterFolder')}</span>
                     <select onChange={(event) => setSelectedFolder(event.target.value)} value={selectedFolder}>
                       <option value="">{t('allFolders')}</option>
-                      {folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
+                      {folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.path}</option>)}
                     </select>
                   </label>
                 </div>
@@ -1013,7 +1029,7 @@ export default function App() {
                       <span>{t('nameAndDescription')}</span><span>{t('folder')}</span>
                       <span>{t('uploadedBy')}</span><span>{t('uploaded')}</span><span>{t('size')}</span>
                     </div>
-                    {visibleDocuments.map((document) => (
+                    {visibleDocuments.slice(0, documentLimit).map((document) => (
                       <article className="document-entry" key={document.id}>
                         <div className="document-row document-row-wide">
                           <div className="document-name">
@@ -1023,7 +1039,7 @@ export default function App() {
                               <small>{document.contentType}</small>
                             </span>
                           </div>
-                          <span className="document-folder">{document.folderName}</span>
+                          <span className="document-folder">{folderPath(folders, document)}</span>
                           <span className="document-uploader">
                             <span className="narrow-label">{t('uploadedBy')}: </span>
                             {document.uploadedBy ?? t('notRecorded')}
@@ -1042,7 +1058,7 @@ export default function App() {
                               onChange={(event) => handleMoveDocument(document, event.target.value)}
                               value={document.folderId}
                             >
-                              {folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
+                              {folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.path}</option>)}
                             </select>
                           </label>
                           <form className="forward-form" onSubmit={(event) => submitForward(event, document)}>
@@ -1069,6 +1085,12 @@ export default function App() {
                         </div>
                       </article>
                     ))}
+                    <ShowMore
+                      limit={documentLimit}
+                      onMore={() => setDocumentLimit((value) => value + DOCUMENTS_PER_PAGE)}
+                      t={t}
+                      total={visibleDocuments.length}
+                    />
                   </div>
                 )}
               </div>
@@ -1268,10 +1290,11 @@ function DashboardCharts({ documents, folders, language, t }) {
   });
   const maxDailyUploads = Math.max(1, ...uploadDays.map((day) => day.count));
   const folderCounts = folders
-    .map((folder) => ({
-      name: folder.name,
-      count: documents.filter((document) => document.folderId === folder.id).length,
-    }))
+    .filter((folder) => !folder.parentId)
+    .map((folder) => {
+      const ids = folderAndSubfolders(folders, folder.id);
+      return { name: folder.name, count: documents.filter((document) => ids.has(document.folderId)).length };
+    })
     .filter((folder) => folder.count > 0)
     .sort((left, right) => right.count - left.count)
     .slice(0, 6);
@@ -1358,7 +1381,9 @@ function FolderWorkspace({
   language,
   t,
 }) {
+  const [limit, setLimit] = useState(DOCUMENTS_PER_PAGE);
   const activeFolder = folders.find((folder) => folder.id === activeFolderId);
+  const subfolders = folders.filter((folder) => activeFolderId && folder.parentId === activeFolderId);
   const folderDocuments = documents.filter((document) => document.folderId === activeFolderId);
 
   return (
@@ -1384,9 +1409,14 @@ function FolderWorkspace({
         </form>
         <div className="folder-list">
           {folders.map((folder) => {
-            const count = documents.filter((document) => document.folderId === folder.id).length;
+            const ids = folderAndSubfolders(folders, folder.id);
+            const count = documents.filter((document) => ids.has(document.folderId)).length;
             return (
-              <div className={`folder-list-item ${activeFolderId === folder.id ? 'active' : ''}`} key={folder.id}>
+              <div
+                className={`folder-list-item ${activeFolderId === folder.id ? 'active' : ''}`}
+                key={folder.id}
+                style={{ marginLeft: `${Math.min(folderDepth(folder), 5) * 16}px` }}
+              >
                 {editingFolderId === folder.id ? (
                   <form className="directory-edit" onSubmit={onSaveEdit}>
                     <input
@@ -1428,7 +1458,7 @@ function FolderWorkspace({
         <div className="section-title">
           <div>
             <p className="eyebrow">{t('folderContents')}</p>
-            <h2>{activeFolder?.name ?? t('selectFolderPrompt')}</h2>
+            <h2>{activeFolder?.path ?? t('selectFolderPrompt')}</h2>
           </div>
           {activeFolderId && (
             <span className="size-hint">
@@ -1436,19 +1466,28 @@ function FolderWorkspace({
             </span>
           )}
         </div>
+        {subfolders.length > 0 && (
+          <div className="subfolder-list">
+            {subfolders.map((folder) => (
+              <button className="secondary-button" key={folder.id} onClick={() => onSelectFolder(folder.id)} type="button">
+                <span aria-hidden="true">▱</span> {folder.name}
+              </button>
+            ))}
+          </div>
+        )}
         {!activeFolderId ? (
           <div className="empty-documents compact-empty">
             <h3>{t('chooseFolder')}</h3>
             <p>{t('selectFolderToView')}</p>
           </div>
-        ) : folderDocuments.length === 0 ? (
+        ) : folderDocuments.length === 0 ? subfolders.length === 0 && (
           <div className="empty-documents compact-empty">
             <h3>{t('emptyFolder')}</h3>
             <p>{t('uploadToFolder')}</p>
           </div>
         ) : (
           <div className="folder-document-list">
-            {folderDocuments.map((document) => (
+            {folderDocuments.slice(0, limit).map((document) => (
               <article className="folder-document-row" key={document.id}>
                 <span className="file-icon" aria-hidden="true">DOC</span>
                 <div className="folder-document-details">
@@ -1465,9 +1504,25 @@ function FolderWorkspace({
                 </div>
               </article>
             ))}
+            <ShowMore
+              limit={limit}
+              onMore={() => setLimit((value) => value + DOCUMENTS_PER_PAGE)}
+              t={t}
+              total={folderDocuments.length}
+            />
           </div>
         )}
       </div>
     </section>
+  );
+}
+
+function ShowMore({ limit, onMore, t, total }) {
+  if (total <= limit) return null;
+  return (
+    <div className="show-more">
+      <span>{t('showingDocuments', { shown: limit, total })}</span>
+      <button className="secondary-button" onClick={onMore} type="button">{t('showMore')}</button>
+    </div>
   );
 }

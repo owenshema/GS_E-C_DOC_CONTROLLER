@@ -22,5 +22,6 @@ WORKDIR /app
 COPY --from=build /build/app ./
 COPY render-start.sh ./
 USER app
-ENV SERVER_ADDRESS=0.0.0.0
+# The free database holds 1 GB; stop accepting files a little before that.
+ENV SERVER_ADDRESS=0.0.0.0 PORTAL_STORAGE_LIMIT_MB=850
 CMD ["sh", "render-start.sh"]

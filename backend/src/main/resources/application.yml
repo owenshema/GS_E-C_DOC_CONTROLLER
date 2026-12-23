@@ -57,5 +57,7 @@ portal:
     # "disk", or "database" for hosts without a permanent disk.
     type: ${PORTAL_STORAGE_TYPE:disk}
     location: ${PORTAL_STORAGE_LOCATION:uploads}
+    # Only for "database" storage: refuse new files above this database size. 0 means no limit.
+    limit-mb: ${PORTAL_STORAGE_LIMIT_MB:0}
   mail:
     from: ${MAIL_FROM:}
