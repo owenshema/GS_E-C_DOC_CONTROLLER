@@ -33,7 +33,7 @@ public class SecurityConfig {
                         .hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/folders/**", "/api/departments/**", "/api/teams/**")
                         .hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.DELETE, "/api/folders/**", "/api/departments/**", "/api/teams/**")
+                        .requestMatchers(HttpMethod.DELETE, "/api/departments/**", "/api/teams/**")
                         .hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .httpBasic(Customizer.withDefaults())

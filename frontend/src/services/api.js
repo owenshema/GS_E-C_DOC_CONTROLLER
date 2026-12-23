@@ -41,6 +41,10 @@ async function request(path, credentials, options = {}) {
   return response.json();
 }
 
+export function getChangesVersion(credentials) {
+  return request('/api/changes', credentials).then(({ version }) => version);
+}
+
 export function listFolders(credentials) {
   return request('/api/folders', credentials);
 }
@@ -66,8 +70,8 @@ export function updateFolder(credentials, id, name) {
   });
 }
 
-export function deleteFolder(credentials, id) {
-  return request(`/api/folders/${encodeURIComponent(id)}`, credentials, { method: 'DELETE' });
+export function deleteFolder(credentials, id, documentCount) {
+  return request(`/api/folders/${encodeURIComponent(id)}?documents=${documentCount}`, credentials, { method: 'DELETE' });
 }
 
 export function listNotifications(credentials) {

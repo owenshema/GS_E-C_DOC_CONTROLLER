@@ -125,7 +125,7 @@ Usernames are email addresses. When an admin creates an account, the new user is
 
 Admins can reset a user's password from the user list; the new temporary password is emailed to that user. They can also disable and re-enable accounts, except their own. A disabled user is refused from their next request.
 
-Every document belongs to a folder, records who uploaded it, and can have an optional description. All signed-in users can see every folder and document, but only the uploader or an admin can delete a document. Any user can create folders, choose the folder when uploading, and move documents between folders. Only admins can rename or delete folders, and only empty folders can be deleted.
+Every document belongs to a folder, records who uploaded it, and can have an optional description. All signed-in users can see every folder and document, but only the uploader or an admin can delete a document. Any user can create folders, choose the folder when uploading, and move documents between folders. Only admins can rename folders. Deleting a folder deletes everything inside it: admins can delete any folder, other users only folders they created that hold nothing from other people.
 
 The Inbox sends messages, optionally with one attachment, to portal users and any email address. Portal users receive a message in their inbox and by email; other addresses receive email only.
 

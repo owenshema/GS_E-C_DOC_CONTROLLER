@@ -31,6 +31,9 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate
+    properties:
+      # Loads related rows in groups instead of one query each.
+      hibernate.default_batch_fetch_size: 100
 
   servlet:
     multipart:

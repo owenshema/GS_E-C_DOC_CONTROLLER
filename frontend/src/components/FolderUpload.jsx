@@ -3,12 +3,14 @@ import { planFolderUpload, runFolderUpload } from '../folderUpload';
 
 export default function FolderUpload({ credentials, folders, formatBytes, onFinished, t }) {
   const [plan, setPlan] = useState(null);
-  const [parentId, setParentId] = useState('');
+  const [chosenParentId, setParentId] = useState('');
   const [progress, setProgress] = useState(null);
   const [result, setResult] = useState(null);
   const cancelled = useRef(false);
   const input = useRef(null);
   const running = progress !== null;
+  // The chosen folder may have been deleted in the meantime.
+  const parentId = folders.some((folder) => folder.id === chosenParentId) ? chosenParentId : '';
 
   // Leaving the portal page or signing out ends the upload.
   useEffect(() => {

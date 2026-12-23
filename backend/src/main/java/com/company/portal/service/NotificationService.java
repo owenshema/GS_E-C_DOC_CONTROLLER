@@ -39,7 +39,7 @@ public class NotificationService {
     @Transactional(readOnly = true)
     public List<NotificationDto> listForUser(String username) {
         PortalUser user = findUser(username);
-        return notificationRepository.findAllByRecipient_IdOrderByCreatedAtDesc(user.getId()).stream()
+        return notificationRepository.findTop100ByRecipient_IdOrderByCreatedAtDesc(user.getId()).stream()
                 .map(NotificationService::toDto)
                 .toList();
     }

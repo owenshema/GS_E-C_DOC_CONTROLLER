@@ -27,12 +27,16 @@ public class PortalFolder {
     @Column(name = "parent_id")
     private UUID parentId;
 
+    @Column(name = "created_by_id", updatable = false)
+    private UUID createdById;
+
     protected PortalFolder() {
     }
 
-    public PortalFolder(String name, UUID parentId) {
+    public PortalFolder(String name, UUID parentId, UUID createdById) {
         this.name = name;
         this.parentId = parentId;
+        this.createdById = createdById;
         this.createdAt = Instant.now();
     }
 
@@ -46,6 +50,10 @@ public class PortalFolder {
 
     public UUID getParentId() {
         return parentId;
+    }
+
+    public UUID getCreatedById() {
+        return createdById;
     }
 
     public void rename(String name) {

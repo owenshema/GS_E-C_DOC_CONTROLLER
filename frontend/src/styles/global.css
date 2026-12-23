@@ -3266,3 +3266,117 @@ a {
   color: var(--text-3);
   font-size: 12px;
 }
+
+/* Searching on the Folders page */
+.folder-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-bottom: 20px;
+}
+
+.folder-search .search-field {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.folder-search .search-field input {
+  width: 100%;
+}
+
+.folder-search-scope {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.folder-result {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 4px;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+}
+
+.folder-result:hover {
+  background: var(--surface-2);
+}
+
+.document-location {
+  justify-self: start;
+  padding: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* The Documents page search sits above the upload cards */
+.document-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-bottom: 18px;
+}
+
+.document-search .search-field {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.document-search .search-field input {
+  width: 100%;
+  min-height: 46px;
+  font-size: 14px;
+}
+
+/* On larger screens the Folders page fills the window and each panel scrolls by itself */
+@media (min-width: 1001px) and (min-height: 560px) {
+  .fit-screen {
+    display: flex;
+    height: 100vh;
+    flex-direction: column;
+    padding-right: 24px;
+    padding-bottom: 0;
+    padding-left: 24px;
+  }
+
+  .fit-screen .documents-header {
+    flex: 0 0 auto;
+    padding: 18px 0 14px;
+  }
+
+  .fit-screen .documents-header .eyebrow,
+  .fit-screen .page-footer {
+    display: none;
+  }
+
+  .fit-screen .folder-workspace {
+    flex: 1 1 0;
+    min-height: 0;
+    grid-template-columns: minmax(280px, 24vw) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+    margin-bottom: 18px;
+  }
+
+  .fit-screen .folder-browser,
+  .fit-screen .folder-content {
+    overflow-y: auto;
+  }
+}
