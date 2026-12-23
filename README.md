@@ -73,6 +73,33 @@ GS-EC-DOCUMENT-PORTAL/
 - **Frontend:** React and Vite (`frontend/`)
 - **Environment:** Copy `.env.example` to `.env` and configure PostgreSQL credentials (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`). `.env` is excluded via `.gitignore`.
 
+## Run with Docker
+
+Docker runs the portal, backend and PostgreSQL together; Java, Maven, Node.js and PostgreSQL do not need to be installed.
+
+1. Copy `.env.example` to `.env` and fill it in. `DB_URL` is ignored by Docker. On a new, empty database `PORTAL_ADMIN_USERNAME` must be an email address.
+2. Only when moving an existing installation on this computer into Docker, run this once before the first start:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\import-into-docker.ps1
+   ```
+
+3. Stop any copy started with `npm run dev` or `npm run serve`, then start the portal:
+
+   ```powershell
+   docker compose up -d --build
+   ```
+
+The portal is on port 5173, or `PORTAL_PORT` if set in `.env`. Run the same command again after changing code or `.env`. Use `docker compose logs -f backend` to read logs and `docker compose down` to stop.
+
+The database and uploaded files live in the Docker volumes `db-data` and `uploads`. **`docker compose down -v` deletes both.** `DB_PASSWORD` is only applied when the database volume is first created.
+
+## Demo on Render
+
+`render.yaml` and `Dockerfile.render` run the portal as one free Render web service with a free PostgreSQL database. In Render choose **New > Blueprint**, select this repository, and fill in the values it asks for.
+
+This is for short demos only: the portal visits itself every 10 minutes (`PORTAL_KEEP_AWAKE`) because Render puts free services to sleep after 15 minutes without visitors, and Render deletes the free database after 30 days (plus a 14-day grace period). Files are kept in that database, which holds 1 GB. The free plan blocks the usual email ports, so `render.yaml` uses Brevo on port 2525.
+
 ## Run Locally
 
 Start the backend from `backend/` with Java 25 and Maven:

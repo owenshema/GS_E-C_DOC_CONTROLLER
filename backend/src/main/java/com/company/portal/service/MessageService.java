@@ -24,7 +24,7 @@ import com.company.portal.repository.PortalDocumentRepository;
 import com.company.portal.repository.PortalMessageRecipientRepository;
 import com.company.portal.repository.PortalMessageRepository;
 import com.company.portal.repository.PortalUserRepository;
-import com.company.portal.storage.FileStorageService;
+import com.company.portal.storage.FileStorage;
 import com.company.portal.validation.EmailAddresses;
 
 @Service
@@ -36,7 +36,7 @@ public class MessageService {
     private final PortalMessageRecipientRepository recipientRepository;
     private final PortalUserRepository userRepository;
     private final PortalDocumentRepository documentRepository;
-    private final FileStorageService fileStorageService;
+    private final FileStorage fileStorageService;
     private final MailService mailService;
 
     public MessageService(
@@ -44,7 +44,7 @@ public class MessageService {
             PortalMessageRecipientRepository recipientRepository,
             PortalUserRepository userRepository,
             PortalDocumentRepository documentRepository,
-            FileStorageService fileStorageService,
+            FileStorage fileStorageService,
             MailService mailService) {
         this.messageRepository = messageRepository;
         this.recipientRepository = recipientRepository;

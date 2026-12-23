@@ -20,7 +20,7 @@ import com.company.portal.entity.PortalUserRole;
 import com.company.portal.repository.PortalDocumentRepository;
 import com.company.portal.repository.PortalFolderRepository;
 import com.company.portal.repository.PortalUserRepository;
-import com.company.portal.storage.FileStorageService;
+import com.company.portal.storage.FileStorage;
 
 @Service
 public class DocumentService {
@@ -32,14 +32,14 @@ public class DocumentService {
     private final PortalFolderRepository folderRepository;
     private final PortalUserRepository userRepository;
     private final NotificationService notificationService;
-    private final FileStorageService fileStorageService;
+    private final FileStorage fileStorageService;
 
     public DocumentService(
             PortalDocumentRepository documentRepository,
             PortalFolderRepository folderRepository,
             PortalUserRepository userRepository,
             NotificationService notificationService,
-            FileStorageService fileStorageService) {
+            FileStorage fileStorageService) {
         this.documentRepository = documentRepository;
         this.folderRepository = folderRepository;
         this.userRepository = userRepository;

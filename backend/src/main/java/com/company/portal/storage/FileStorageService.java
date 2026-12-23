@@ -8,13 +8,16 @@ import java.nio.file.StandardCopyOption;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+/** Keeps files on this computer's disk. This is the default. */
 @Service
-public class FileStorageService {
+@ConditionalOnProperty(name = "portal.storage.type", havingValue = "disk", matchIfMissing = true)
+public class FileStorageService implements FileStorage {
 
     private final Path root;
 
@@ -22,6 +25,7 @@ public class FileStorageService {
         this.root = Path.of(location).toAbsolutePath().normalize();
     }
 
+    @Override
     public String store(MultipartFile file) throws IOException {
         Files.createDirectories(root);
         String storedFilename = UUID.randomUUID().toString();
@@ -41,12 +45,14 @@ public class FileStorageService {
         return storedFilename;
     }
 
+    @Override
     public String copy(String storedFilename) throws IOException {
         String copyFilename = UUID.randomUUID().toString();
         Files.copy(resolve(storedFilename), resolve(copyFilename));
         return copyFilename;
     }
 
+    @Override
     public Resource load(String storedFilename) throws IOException {
         Path path = resolve(storedFilename);
         if (!Files.isRegularFile(path)) {
@@ -55,6 +61,7 @@ public class FileStorageService {
         return new FileSystemResource(path);
     }
 
+    @Override
     public void delete(String storedFilename) throws IOException {
         Files.deleteIfExists(resolve(storedFilename));
     }

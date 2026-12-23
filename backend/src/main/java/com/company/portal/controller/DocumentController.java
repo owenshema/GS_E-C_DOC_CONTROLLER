@@ -30,7 +30,7 @@ import com.company.portal.dto.DocumentMoveRequest;
 import com.company.portal.dto.ForwardDocumentRequest;
 import com.company.portal.service.DocumentService;
 import com.company.portal.service.DocumentForwardingService;
-import com.company.portal.storage.FileStorageService;
+import com.company.portal.storage.FileStorage;
 
 import jakarta.validation.Valid;
 
@@ -40,12 +40,12 @@ public class DocumentController {
 
     private final DocumentService documentService;
     private final DocumentForwardingService forwardingService;
-    private final FileStorageService fileStorageService;
+    private final FileStorage fileStorageService;
 
     public DocumentController(
             DocumentService documentService,
             DocumentForwardingService forwardingService,
-            FileStorageService fileStorageService) {
+            FileStorage fileStorageService) {
         this.documentService = documentService;
         this.forwardingService = forwardingService;
         this.fileStorageService = fileStorageService;

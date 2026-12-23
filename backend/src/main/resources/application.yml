@@ -1,6 +1,7 @@
 # Only this computer may reach the backend directly; the portal page forwards /api requests to it.
 server:
   address: ${SERVER_ADDRESS:127.0.0.1}
+  port: ${PORT:8080}
 
 spring:
   application:
@@ -43,11 +44,18 @@ spring:
     ignore-migration-patterns: 'versioned:missing'
 
 portal:
-  base-url: ${PORTAL_BASE_URL:http://127.0.0.1:5173}
+  # Render sets RENDER_EXTERNAL_URL to the public address.
+  base-url: ${PORTAL_BASE_URL:${RENDER_EXTERNAL_URL:http://127.0.0.1:5173}}
   admin:
     username: ${PORTAL_ADMIN_USERNAME:}
     password: ${PORTAL_ADMIN_PASSWORD:}
+  # Only for hosts that sleep without visitors, such as Render's free plan.
+  keep-awake:
+    enabled: ${PORTAL_KEEP_AWAKE:false}
+    interval: ${PORTAL_KEEP_AWAKE_INTERVAL:PT10M}
   storage:
+    # "disk", or "database" for hosts without a permanent disk.
+    type: ${PORTAL_STORAGE_TYPE:disk}
     location: ${PORTAL_STORAGE_LOCATION:uploads}
   mail:
     from: ${MAIL_FROM:}

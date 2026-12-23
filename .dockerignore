@@ -1,0 +1,9 @@
+# Used by Dockerfile.render, which builds from this folder.
+.git
+.github
+.env
+.env.*
+**/node_modules
+**/dist
+**/target
+**/uploads

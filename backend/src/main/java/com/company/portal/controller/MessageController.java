@@ -27,16 +27,16 @@ import com.company.portal.dto.ContactDto;
 import com.company.portal.dto.MessageDto;
 import com.company.portal.service.DocumentService;
 import com.company.portal.service.MessageService;
-import com.company.portal.storage.FileStorageService;
+import com.company.portal.storage.FileStorage;
 
 @RestController
 @RequestMapping("/api/messages")
 public class MessageController {
 
     private final MessageService messageService;
-    private final FileStorageService fileStorageService;
+    private final FileStorage fileStorageService;
 
-    public MessageController(MessageService messageService, FileStorageService fileStorageService) {
+    public MessageController(MessageService messageService, FileStorage fileStorageService) {
         this.messageService = messageService;
         this.fileStorageService = fileStorageService;
     }

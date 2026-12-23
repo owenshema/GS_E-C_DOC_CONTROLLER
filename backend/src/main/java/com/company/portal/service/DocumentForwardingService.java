@@ -14,19 +14,19 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.company.portal.entity.PortalDocument;
 import com.company.portal.repository.PortalDocumentRepository;
-import com.company.portal.storage.FileStorageService;
+import com.company.portal.storage.FileStorage;
 import com.company.portal.validation.EmailAddresses;
 
 @Service
 public class DocumentForwardingService {
 
     private final PortalDocumentRepository documentRepository;
-    private final FileStorageService fileStorageService;
+    private final FileStorage fileStorageService;
     private final MailService mailService;
 
     public DocumentForwardingService(
             PortalDocumentRepository documentRepository,
-            FileStorageService fileStorageService,
+            FileStorage fileStorageService,
             MailService mailService) {
         this.documentRepository = documentRepository;
         this.fileStorageService = fileStorageService;
