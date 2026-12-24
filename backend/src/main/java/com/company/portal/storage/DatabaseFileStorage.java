@@ -1,5 +1,6 @@
 package com.company.portal.storage;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.NoSuchFileException;
@@ -13,13 +14,16 @@ import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Keeps files in PostgreSQL, for hosts such as Render's free plan that erase the disk on restart. */
+/** Keeps files in PostgreSQL in small pieces, for hosts such as Render's free plan that erase the disk on restart. */
 @Service
 @ConditionalOnProperty(name = "portal.storage.type", havingValue = "database")
 public class DatabaseFileStorage implements FileStorage {
+
+    private static final int CHUNK_BYTES = 256 * 1024;
 
     private final JdbcTemplate jdbcTemplate;
     private final long limitBytes;
@@ -32,28 +36,38 @@ public class DatabaseFileStorage implements FileStorage {
     }
 
     @Override
+    @Transactional
     public String store(MultipartFile file) throws IOException {
         requireSpace(file.getSize());
         String storedFilename = UUID.randomUUID().toString();
         try (InputStream input = file.getInputStream()) {
-            jdbcTemplate.update(
-                    "insert into portal_file_contents (stored_filename, content) values (?, ?)",
-                    statement -> {
-                        statement.setString(1, storedFilename);
-                        statement.setBinaryStream(2, input, file.getSize());
-                    });
+            int position = 0;
+            for (byte[] chunk = input.readNBytes(CHUNK_BYTES); chunk.length > 0; chunk = input.readNBytes(CHUNK_BYTES)) {
+                jdbcTemplate.update(
+                        "insert into portal_file_chunks (stored_filename, position, content) values (?, ?, ?)",
+                        storedFilename, position++, chunk);
+            }
         }
         return storedFilename;
     }
 
     @Override
+    @Transactional
     public String copy(String storedFilename) throws IOException {
         requireSpace(0);
         String copyFilename = UUID.randomUUID().toString();
         int copied = jdbcTemplate.update(
-                "insert into portal_file_contents (stored_filename, content) "
-                        + "select ?, content from portal_file_contents where stored_filename = ?",
+                "insert into portal_file_chunks (stored_filename, position, content) "
+                        + "select ?, position, content from portal_file_chunks where stored_filename = ?",
                 copyFilename, storedFilename);
+        if (copied == 0) {
+            copied = jdbcTemplate.update(
+                    "insert into portal_file_chunks (stored_filename, position, content) "
+                            + "select ?, piece, substring(content from piece * ? + 1 for ?) "
+                            + "from portal_file_contents, generate_series(0, (octet_length(content) - 1) / ?) piece "
+                            + "where stored_filename = ?",
+                    copyFilename, CHUNK_BYTES, CHUNK_BYTES, CHUNK_BYTES, storedFilename);
+        }
         if (copied == 0) {
             throw new NoSuchFileException(storedFilename);
         }
@@ -74,19 +88,46 @@ public class DatabaseFileStorage implements FileStorage {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Resource load(String storedFilename) throws IOException {
-        List<byte[]> contents = jdbcTemplate.query(
-                "select content from portal_file_contents where stored_filename = ?",
+        ByteArrayOutputStream content = new ByteArrayOutputStream();
+        int position = 0;
+        for (byte[] chunk = loadChunk(storedFilename, position); chunk != null; chunk = loadChunk(storedFilename, position)) {
+            content.write(chunk);
+            position++;
+        }
+        if (position == 0) {
+            loadUndivided(storedFilename, content);
+        }
+        return new ByteArrayResource(content.toByteArray());
+    }
+
+    private byte[] loadChunk(String storedFilename, int position) {
+        return jdbcTemplate.query(
+                "select content from portal_file_chunks where stored_filename = ? and position = ?",
                 (row, index) -> row.getBytes(1),
-                storedFilename);
-        if (contents.isEmpty()) {
+                storedFilename, position).stream().findFirst().orElse(null);
+    }
+
+    /** Reads a file from before files were divided, also piece by piece. */
+    private void loadUndivided(String storedFilename, ByteArrayOutputStream content) throws IOException {
+        List<Integer> sizes = jdbcTemplate.queryForList(
+                "select octet_length(content) from portal_file_contents where stored_filename = ?",
+                Integer.class, storedFilename);
+        if (sizes.isEmpty()) {
             throw new NoSuchFileException(storedFilename);
         }
-        return new ByteArrayResource(contents.getFirst());
+        while (content.size() < sizes.getFirst()) {
+            content.write(jdbcTemplate.queryForObject(
+                    "select substring(content from ? for ?) from portal_file_contents where stored_filename = ?",
+                    byte[].class, content.size() + 1, CHUNK_BYTES, storedFilename));
+        }
     }
 
     @Override
+    @Transactional
     public void delete(String storedFilename) {
+        jdbcTemplate.update("delete from portal_file_chunks where stored_filename = ?", storedFilename);
         jdbcTemplate.update("delete from portal_file_contents where stored_filename = ?", storedFilename);
     }
 }
