@@ -6,6 +6,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.HashMap;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.json.JsonWriteFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -30,8 +32,9 @@ public class GmailScriptSender {
     private static final int MAX_ATTACHMENT_BYTES = 17 * 1024 * 1024;
 
     private final String address;
-    private final String key;
-    private final JsonMapper jsonMapper = new JsonMapper();
+    private final MailScriptKey key;
+    // Plain ASCII, so the script checks exactly the bytes that were signed.
+    private final JsonMapper jsonMapper = JsonMapper.builder().enable(JsonWriteFeature.ESCAPE_NON_ASCII).build();
     // Google answers with a redirect to the result.
     private final HttpClient client = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
@@ -40,19 +43,19 @@ public class GmailScriptSender {
 
     public GmailScriptSender(
             @Value("${portal.mail.script-url:}") String address,
-            @Value("${portal.mail.script-key:}") String key) {
+            MailScriptKey key) {
         this.address = address.strip();
-        this.key = key.strip();
+        this.key = key;
     }
 
     public boolean isConfigured() {
-        return !address.isEmpty() && !key.isEmpty();
+        return !address.isEmpty();
     }
 
-    /** Throws an {@link IOException}, never containing the address or key, when Google did not send the email. */
+    /** Throws an {@link IOException}, never containing the address, when Google did not send the email. */
     public void send(MailService.Email email) throws IOException {
         Map<String, Object> content = new HashMap<>();
-        content.put("key", key);
+        content.put("sentAt", System.currentTimeMillis());
         content.put("recipients", email.recipients());
         content.put("blindCopy", email.blindCopy());
         content.put("fromName", email.fromName());
@@ -67,14 +70,17 @@ public class GmailScriptSender {
 
         String answer;
         try {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(address))
+            byte[] body = jsonMapper.writeValueAsBytes(content);
+            HttpRequest request = HttpRequest.newBuilder(URI.create(address + "?signature=" + key.sign(body)))
                     .timeout(Duration.ofSeconds(60))
                     .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofByteArray(jsonMapper.writeValueAsBytes(content)))
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(body))
                     .build();
             answer = client.send(request, HttpResponse.BodyHandlers.ofString()).body();
         } catch (IllegalArgumentException exception) {
             throw new IOException("MAIL_SCRIPT_URL is not a web address");
+        } catch (GeneralSecurityException exception) {
+            throw new IOException("The email could not be signed", exception);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted while sending");
@@ -85,7 +91,8 @@ public class GmailScriptSender {
             case "DAILY_LIMIT" -> throw new ResponseStatusException(
                     HttpStatus.SERVICE_UNAVAILABLE,
                     "Today's email limit has been reached. Try again tomorrow.");
-            case "WRONG_KEY" -> throw new IOException("The Google script refused MAIL_SCRIPT_KEY");
+            case "NOT_SIGNED" -> throw new IOException(
+                    "The Google script refused the signature; its PORTAL_PUBLIC_KEY must match the one in this log");
             case "FAILED" -> throw new IOException("The Google script could not send it; see Executions in the script");
             default -> throw new IOException(
                     "MAIL_SCRIPT_URL did not answer like the script; it must end in /exec and be open to Anyone");

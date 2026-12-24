@@ -64,6 +64,5 @@ portal:
     limit-mb: ${PORTAL_STORAGE_LIMIT_MB:0}
   mail:
     from: ${MAIL_FROM:}
-    # Used instead of the MAIL_HOST settings when both are set. See scripts/gmail-sender.gs.
+    # Used instead of the MAIL_HOST settings when set. See scripts/gmail-sender.gs.
     script-url: ${MAIL_SCRIPT_URL:}
-    script-key: ${MAIL_SCRIPT_KEY:}
