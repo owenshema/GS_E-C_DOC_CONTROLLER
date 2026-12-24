@@ -12,14 +12,25 @@ export function folderPath(folders, document) {
   return folders.find((folder) => folder.id === document.folderId)?.path ?? document.folderName;
 }
 
-export function folderDepth(folder) {
-  return folder.path.split(' / ').length - 1;
+/** The folders to go through to reach a folder, from the top level down to the folder itself. */
+export function folderTrail(folders, id) {
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  const trail = [];
+  for (let folder = byId.get(id); folder; folder = byId.get(folder.parentId)) trail.unshift(folder);
+  return trail;
 }
 
 /** Files from a Mac can store accented and Korean letters in a different but equal form. */
+function plain(text) {
+  return text.normalize('NFC').toLowerCase();
+}
+
 export function matchesName(name, query) {
-  const plain = (text) => text.normalize('NFC').toLowerCase();
   return plain(name).includes(plain(query.trim()));
+}
+
+export function sameName(first, second) {
+  return plain(first.trim()) === plain(second.trim());
 }
 
 /** How many documents each folder holds, including those in its subfolders. */

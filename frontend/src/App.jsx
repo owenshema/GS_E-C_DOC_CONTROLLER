@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   changePassword,
   createFolder,
+  createFolderPaths,
   createUser,
   deleteDocument,
   downloadAttachment,
@@ -28,27 +29,22 @@ import {
   updateProfile,
   updateFolder,
 } from './services/api';
-import { countDocuments, folderAndSubfolders, folderDepth, folderPath, matchesName } from './folders';
+import { countDocuments, folderAndSubfolders, folderPath, matchesName, sameName } from './folders';
 import { translate } from './i18n';
 import AcceptInvite from './components/AcceptInvite';
+import FilePreview from './components/FilePreview';
 import FolderUpload from './components/FolderUpload';
+import FolderWorkspace from './components/FolderWorkspace';
 import Inbox from './components/Inbox';
 import NoticeBar from './components/NoticeBar';
 import NotificationBell from './components/NotificationBell';
 import PasswordField from './components/PasswordField';
+import ShowMore from './components/ShowMore';
 import ThemeToggle from './components/ThemeToggle';
 import useRaisedCard from './hooks/useRaisedCard';
 import useTheme from './hooks/useTheme';
 
-const PREVIEWABLE_TYPES = new Set([
-  'application/pdf',
-  'image/gif',
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'text/plain',
-]);
-
+const MAX_FILE_SIZE = 25 * 1024 * 1024;
 const DOCUMENTS_PER_PAGE = 50;
 const MENU_STORAGE_KEY = 'portal-menu-expanded';
 
@@ -198,7 +194,6 @@ export default function App() {
   const [uploadFolder, setUploadFolder] = useState('');
   const [documentLimit, setDocumentLimit] = useState(DOCUMENTS_PER_PAGE);
   const [description, setDescription] = useState('');
-  const [newFolderName, setNewFolderName] = useState('');
   const [activeFolderId, setActiveFolderId] = useState('');
   const [editingFolderId, setEditingFolderId] = useState('');
   const [editName, setEditName] = useState('');
@@ -331,10 +326,6 @@ export default function App() {
     };
   }, [credentials]);
 
-  useEffect(() => () => {
-    if (preview?.url) URL.revokeObjectURL(preview.url);
-  }, [preview]);
-
   useEffect(() => {
     if (!preview && !previewLoading) return undefined;
     function closeOnEscape(event) {
@@ -426,14 +417,34 @@ export default function App() {
     }
   }
 
-  async function submitFolder(event) {
-    event.preventDefault();
-    await runAction(async () => {
-      const folder = await createFolder(credentials, newFolderName);
-      setNewFolderName('');
-      setUploadFolder(folder.id);
-      setActiveFolderId(folder.id);
-      return t('folderCreated', { name: folder.name });
+  function addFolder(name, parentId) {
+    return runAction(async () => {
+      if (folders.some((folder) => (folder.parentId ?? null) === parentId && sameName(folder.name, name))) {
+        throw new Error(t('folderExists', { name }));
+      }
+      if (parentId) await createFolderPaths(credentials, parentId, [[name]]);
+      else await createFolder(credentials, name);
+      return t('folderCreated', { name });
+    });
+  }
+
+  function uploadFilesTo(files, folder) {
+    return runAction(async () => {
+      const failed = [];
+      for (const file of files) {
+        try {
+          if (file.size === 0) throw new Error(t('uploadEmptyFile'));
+          if (file.size > MAX_FILE_SIZE) throw new Error(t('uploadTooLarge'));
+          // Like a folder upload, several files at once do not notify everyone about each one.
+          await uploadDocument(credentials, file, folder.id, '', { notify: files.length === 1 });
+        } catch (error) {
+          failed.push(`${file.name}: ${error.message}`);
+        }
+      }
+      const counts = { uploaded: files.length - failed.length, total: files.length, name: folder.name };
+      return failed.length
+        ? { type: 'error', text: `${t('filesPartlyUploaded', counts)} ${failed.join(' ')}` }
+        : t('filesUploaded', counts);
     });
   }
 
@@ -544,10 +555,6 @@ export default function App() {
   }
 
   async function handlePreview(document, fetchFile = () => downloadDocument(credentials, document.id)) {
-    if (!PREVIEWABLE_TYPES.has(document.contentType)) {
-      setNotice({ type: 'error', text: t('previewUnavailable') });
-      return;
-    }
     const requestId = previewRequestId.current + 1;
     previewRequestId.current = requestId;
     setNotice(null);
@@ -556,16 +563,8 @@ export default function App() {
     setPreviewLoading(true);
     try {
       const file = await fetchFile();
-      const url = URL.createObjectURL(new Blob([file], { type: document.contentType }));
-      if (requestId !== previewRequestId.current) {
-        URL.revokeObjectURL(url);
-        return;
-      }
-      setPreview({
-        url,
-        filename: document.originalFilename,
-        contentType: document.contentType,
-      });
+      if (requestId !== previewRequestId.current) return;
+      setPreview({ file, filename: document.originalFilename });
     } catch (error) {
       if (requestId === previewRequestId.current) {
         setNotice({ type: 'error', text: error.message });
@@ -701,7 +700,7 @@ export default function App() {
       }),
       onConfirm: () => runAction(async () => {
         await deleteFolder(credentials, folder.id, documentCount);
-        if (ids.has(activeFolderId)) setActiveFolderId('');
+        if (ids.has(activeFolderId)) setActiveFolderId(folder.parentId ?? '');
         if (ids.has(uploadFolder)) setUploadFolder('');
         if (ids.has(selectedFolder)) setSelectedFolder('');
         return t('folderDeleted', { name: folder.name });
@@ -1142,27 +1141,28 @@ export default function App() {
 
         {page === 'folders' && (
           <FolderWorkspace
-            admin={isAdmin}
             activeFolderId={activeFolderId}
+            admin={isAdmin}
+            busy={busy}
             documents={documents}
             editName={editName}
             editingFolderId={editingFolderId}
             folders={folders}
-            newFolderName={newFolderName}
+            formatBytes={formatBytes}
+            formatDate={(value) => formatDate(value, language)}
             onBeginEdit={beginFolderEdit}
-            onCreateFolder={submitFolder}
+            onCancelEdit={() => setEditingFolderId('')}
+            onCreateFolder={addFolder}
             onDeleteFolder={removeFolder}
             onDownloadDocument={handleDownload}
             onEditName={setEditName}
-            onNewFolderName={setNewFolderName}
             onSaveEdit={saveFolderEdit}
             onSelectFolder={(folderId) => {
               setActiveFolderId(folderId);
               setUploadFolder(folderId);
             }}
+            onUploadFiles={uploadFilesTo}
             onViewDocument={handlePreview}
-            busy={busy}
-            language={language}
             t={t}
           />
         )}
@@ -1276,35 +1276,13 @@ export default function App() {
         )}
 
         {(preview || previewLoading) && (
-          <div className="preview-overlay" onClick={closePreview}>
-            <section
-              aria-label={t('previewOf', { name: preview?.filename ?? previewLoadingName })}
-              aria-modal="true"
-              className="preview-panel"
-              onClick={(event) => event.stopPropagation()}
-              role="dialog"
-            >
-              <div className="preview-heading">
-                <div>
-                  <p className="eyebrow">{t('documentPreview')}</p>
-                  <h2>{preview?.filename ?? previewLoadingName}</h2>
-                </div>
-                <button className="secondary-button" onClick={closePreview} type="button">{t('closePreview')}</button>
-              </div>
-              {previewLoading ? (
-                <div className="preview-loading" role="status">{t('loadingPreview')}</div>
-              ) : preview?.contentType.startsWith('image/') ? (
-                <img alt={preview.filename} className="image-preview" src={preview.url} />
-              ) : preview && (
-                <iframe
-                  className="document-preview-frame"
-                  sandbox={preview.contentType === 'text/plain' ? '' : undefined}
-                  src={preview.url}
-                  title={t('previewOf', { name: preview.filename })}
-                />
-              )}
-            </section>
-          </div>
+          <FilePreview
+            file={preview?.file ?? null}
+            filename={preview?.filename ?? previewLoadingName}
+            formatBytes={formatBytes}
+            onClose={closePreview}
+            t={t}
+          />
         )}
 
         <footer className="page-footer">GS E&amp;C {t('docPortal')}</footer>
@@ -1400,265 +1378,6 @@ function DashboardCharts({ documents, folders, language, t }) {
   );
 }
 
-function FolderWorkspace({
-  admin,
-  activeFolderId,
-  documents,
-  editName,
-  editingFolderId,
-  folders,
-  newFolderName,
-  onBeginEdit,
-  onCreateFolder,
-  onDeleteFolder,
-  onDownloadDocument,
-  onEditName,
-  onNewFolderName,
-  onSaveEdit,
-  onSelectFolder,
-  onViewDocument,
-  busy,
-  language,
-  t,
-}) {
-  const [limit, setLimit] = useState(DOCUMENTS_PER_PAGE);
-  const counts = useMemo(() => countDocuments(folders, documents), [folders, documents]);
-  const activeFolder = folders.find((folder) => folder.id === activeFolderId);
-  const subfolders = folders.filter((folder) => activeFolderId && folder.parentId === activeFolderId);
-  const [query, setQuery] = useState('');
-  const [onlyActive, setOnlyActive] = useState(false);
-  const searching = query.trim() !== '';
-  const scope = onlyActive && activeFolder ? folderAndSubfolders(folders, activeFolderId) : null;
-  const foundFolders = searching
-    ? folders.filter((folder) => matchesName(folder.name, query)
-      && (!scope || (scope.has(folder.id) && folder.id !== activeFolderId)))
-    : [];
-  const foundDocuments = searching
-    ? documents.filter((document) => matchesName(document.originalFilename, query)
-      && (!scope || scope.has(document.folderId)))
-    : [];
-
-  function openFolder(id) {
-    setQuery('');
-    setLimit(DOCUMENTS_PER_PAGE);
-    onSelectFolder(id);
-  }
-
-  function changeQuery(value) {
-    setQuery(value);
-    setLimit(DOCUMENTS_PER_PAGE);
-  }
-  const folderDocuments = documents.filter((document) => document.folderId === activeFolderId);
-
-  return (
-    <section className="folder-workspace">
-      <aside className="folder-browser workspace-card" aria-label={t('folders')}>
-        <div className="section-title">
-          <div>
-            <p className="eyebrow">{t('documentLibrary')}</p>
-            <h2>{t('folders')}</h2>
-          </div>
-        </div>
-        <form className="directory-create" onSubmit={onCreateFolder}>
-            <label htmlFor="new-folder">{t('createFolder')}</label>
-            <input
-              id="new-folder"
-              maxLength={120}
-              onChange={(event) => onNewFolderName(event.target.value)}
-              placeholder={t('newFolderPlaceholder')}
-              required
-              value={newFolderName}
-            />
-            <button className="primary-button" disabled={busy} type="submit">{t('addFolder')}</button>
-        </form>
-        <div className="folder-list">
-          {folders.map((folder) => {
-            const count = counts.get(folder.id);
-            return (
-              <div
-                className={`folder-list-item ${activeFolderId === folder.id ? 'active' : ''}`}
-                key={folder.id}
-                style={{ marginLeft: `${Math.min(folderDepth(folder), 5) * 16}px` }}
-              >
-                {editingFolderId === folder.id ? (
-                  <form className="directory-edit" onSubmit={onSaveEdit}>
-                    <input
-                      aria-label={t('folderName')}
-                      maxLength={120}
-                      onChange={(event) => onEditName(event.target.value)}
-                      required
-                      value={editName}
-                    />
-                    <button className="primary-button" disabled={busy} type="submit">{t('save')}</button>
-                  </form>
-                ) : (
-                  <>
-                    <button className="folder-select" onClick={() => openFolder(folder.id)} type="button">
-                      <span className="folder-glyph" aria-hidden="true">▱</span>
-                      <span className="folder-label">
-                        <strong>{folder.name}</strong>
-                        <small>{t(count === 1 ? 'documentCountOne' : 'documentCountMany', { count })}</small>
-                      </span>
-                    </button>
-                    {(admin || folder.deletable) && (
-                      <div className="folder-actions">
-                        {admin && (
-                          <button aria-label={`${t('edit')} ${folder.name}`} className="text-button" onClick={() => onBeginEdit(folder)} type="button">{t('edit')}</button>
-                        )}
-                        {folder.deletable && (
-                          <button aria-label={`${t('delete')} ${folder.name}`} className="text-button delete-action" onClick={() => onDeleteFolder(folder)} type="button">{t('delete')}</button>
-                        )}
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-            );
-          })}
-          {folders.length === 0 && (
-            <div className="empty-documents compact-empty"><p>{t('noFoldersYet')}</p></div>
-          )}
-        </div>
-      </aside>
-
-      <div className="folder-content workspace-card">
-        <div className="folder-search">
-          <label className="search-field">
-            <span className="visually-hidden">{t('searchFoldersAndDocuments')}</span>
-            <input
-              onChange={(event) => changeQuery(event.target.value)}
-              placeholder={t('searchFoldersAndDocuments')}
-              type="search"
-              value={query}
-            />
-          </label>
-          {activeFolder && (
-            <label className="folder-search-scope">
-              <input checked={onlyActive} onChange={(event) => setOnlyActive(event.target.checked)} type="checkbox" />
-              <span>{t('searchOnlyIn', { name: activeFolder.name })}</span>
-            </label>
-          )}
-        </div>
-        {searching ? (
-          <div className="folder-search-results">
-            <p className="size-hint" role="status">
-              {t('searchCounts', { folders: foundFolders.length, documents: foundDocuments.length })}
-            </p>
-            {foundFolders.length + foundDocuments.length === 0 && (
-              <div className="empty-documents compact-empty">
-                <h3>{t('nothingFound')}</h3>
-                <p>{t('tryAnotherName')}</p>
-              </div>
-            )}
-            {foundFolders.slice(0, limit).map((folder) => (
-              <button className="folder-result" key={folder.id} onClick={() => openFolder(folder.id)} type="button">
-                <span className="folder-glyph" aria-hidden="true">▱</span>
-                <span className="folder-label"><strong>{folder.name}</strong><small>{folder.path}</small></span>
-              </button>
-            ))}
-            {foundDocuments.slice(0, limit).map((document) => (
-              <FolderDocumentRow
-                document={document}
-                key={document.id}
-                language={language}
-                onDownload={onDownloadDocument}
-                onOpenFolder={() => openFolder(document.folderId)}
-                onView={onViewDocument}
-                path={folderPath(folders, document)}
-                t={t}
-              />
-            ))}
-            <ShowMore
-              limit={limit}
-              onMore={() => setLimit((value) => value + DOCUMENTS_PER_PAGE)}
-              t={t}
-              total={Math.max(foundFolders.length, foundDocuments.length)}
-            />
-          </div>
-        ) : (
-          <>
-            <div className="section-title">
-              <div>
-                <p className="eyebrow">{t('folderContents')}</p>
-                <h2>{activeFolder?.path ?? t('selectFolderPrompt')}</h2>
-              </div>
-              {activeFolderId && (
-                <span className="size-hint">
-                  {t(folderDocuments.length === 1 ? 'documentCountOne' : 'documentCountMany', { count: folderDocuments.length })}
-                </span>
-              )}
-            </div>
-            {subfolders.length > 0 && (
-              <div className="subfolder-list">
-                {subfolders.map((folder) => (
-                  <button className="secondary-button" key={folder.id} onClick={() => openFolder(folder.id)} type="button">
-                    <span aria-hidden="true">▱</span> {folder.name}
-                  </button>
-                ))}
-              </div>
-            )}
-            {!activeFolderId ? (
-              <div className="empty-documents compact-empty">
-                <h3>{t('chooseFolder')}</h3>
-                <p>{t('selectFolderToView')}</p>
-              </div>
-            ) : folderDocuments.length === 0 ? subfolders.length === 0 && (
-              <div className="empty-documents compact-empty">
-                <h3>{t('emptyFolder')}</h3>
-                <p>{t('uploadToFolder')}</p>
-              </div>
-            ) : (
-              <div className="folder-document-list">
-                {folderDocuments.slice(0, limit).map((document) => (
-                  <FolderDocumentRow
-                    document={document}
-                    key={document.id}
-                    language={language}
-                    onDownload={onDownloadDocument}
-                    onView={onViewDocument}
-                    t={t}
-                  />
-                ))}
-                <ShowMore
-                  limit={limit}
-                  onMore={() => setLimit((value) => value + DOCUMENTS_PER_PAGE)}
-                  t={t}
-                  total={folderDocuments.length}
-                />
-              </div>
-            )}
-          </>
-        )}
-      </div>
-    </section>
-  );
-}
-
-function FolderDocumentRow({ document, language, onDownload, onOpenFolder, onView, path, t }) {
-  return (
-    <article className="folder-document-row">
-      <span className="file-icon" aria-hidden="true">DOC</span>
-      <div className="folder-document-details">
-        <strong>{document.originalFilename}</strong>
-        {onOpenFolder && (
-          <button className="text-button document-location" onClick={onOpenFolder} title={t('openFolder')} type="button">
-            ▱ {path}
-          </button>
-        )}
-        <span>{document.description || t('noDescription')}</span>
-        <small>
-          {formatBytes(document.sizeBytes)} · {formatDate(document.uploadedAt, language)}
-          {' · '}{t('uploadedByName', { name: document.uploadedBy ?? t('notRecorded') })}
-        </small>
-      </div>
-      <div className="folder-document-actions">
-        <button className="secondary-button" onClick={() => onView(document)} type="button">{t('viewDocument')}</button>
-        <button className="secondary-button" onClick={() => onDownload(document)} type="button">{t('download')}</button>
-      </div>
-    </article>
-  );
-}
-
 /** Fills in the other folders only once someone reaches for the list; with many folders this is costly. */
 function MoveSelect({ disabled, document, folders, onMove }) {
   const [opened, setOpened] = useState(false);
@@ -1675,15 +1394,5 @@ function MoveSelect({ disabled, document, folders, onMove }) {
         ? folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.path}</option>)
         : <option value={document.folderId}>{folderPath(folders, document)}</option>}
     </select>
-  );
-}
-
-function ShowMore({ limit, onMore, t, total }) {
-  if (total <= limit) return null;
-  return (
-    <div className="show-more">
-      <span>{t('showingDocuments', { shown: limit, total })}</span>
-      <button className="secondary-button" onClick={onMore} type="button">{t('showMore')}</button>
-    </div>
   );
 }
