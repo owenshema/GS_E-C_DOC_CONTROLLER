@@ -2366,7 +2366,7 @@ a {
   gap: 12px;
 }
 
-/* Collapsible sidebar: an icon rail that expands, or a drawer on small screens */
+/* Collapsible sidebar: an icon rail that expands */
 .app-shell {
   --sidebar-width: 72px;
 }
@@ -2409,10 +2409,6 @@ a {
 .menu-toggle:focus-visible {
   outline: 2px solid #fff;
   outline-offset: -2px;
-}
-
-.topbar-toggle {
-  display: none;
 }
 
 .sidebar .brand {
@@ -2609,45 +2605,7 @@ a {
 
 @media (max-width: 640px) {
   .sidebar {
-    position: fixed;
-    inset: 0 auto 0 0;
-    width: min(270px, 82vw);
-    height: auto;
-    visibility: hidden;
-    transform: translateX(-100%);
-    transition: transform 0.18s, visibility 0.18s;
-  }
-
-  .drawer-open .sidebar {
-    visibility: visible;
-    transform: none;
-  }
-
-  .drawer-backdrop {
-    position: fixed;
-    z-index: 45;
-    inset: 0;
-    background: rgb(8 17 29 / 55%);
-  }
-
-  .sidebar-toggle {
     display: none;
-  }
-
-  .topbar-toggle {
-    display: grid;
-  }
-
-  .sidebar nav {
-    display: grid;
-  }
-
-  .sidebar .nav-label {
-    display: block;
-  }
-
-  .sidebar .nav-item {
-    width: 100%;
   }
 
   .topbar {
@@ -3726,5 +3684,126 @@ a.secondary-button {
   .topbar .topbar-actions .text-button {
     padding-left: 10px;
     white-space: nowrap;
+  }
+}
+
+/* Installing, staying signed in, and the menu at the bottom on phones */
+.install-app {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.install-app p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.login-card .install-app {
+  justify-items: center;
+  text-align: center;
+}
+
+.login-card .remember-me {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.login-card .remember-me input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+}
+
+.opening-page {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 16px;
+}
+
+.topbar-logo,
+.tab-bar {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .topbar-logo {
+    display: block;
+    height: 38px;
+    padding: 2px;
+    background: #fff;
+    border-radius: 8px;
+  }
+
+  .topbar {
+    height: calc(56px + env(safe-area-inset-top));
+    padding-top: env(safe-area-inset-top);
+  }
+
+  .main-content {
+    padding-top: calc(56px + env(safe-area-inset-top));
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+
+  .tab-bar {
+    position: fixed;
+    z-index: 40;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: grid;
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -4px 16px rgb(0 0 0 / 10%);
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+  }
+
+  .tab-bar button {
+    position: relative;
+    display: grid;
+    min-height: 58px;
+    align-content: center;
+    justify-items: center;
+    gap: 3px;
+    padding: 0 2px;
+    color: var(--text-2);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    font: inherit;
+    font-size: 11px;
+  }
+
+  .tab-bar button > span:first-child {
+    font-size: 20px;
+    line-height: 1;
+  }
+
+  .tab-bar button[aria-current='page'] {
+    color: var(--topbar-line);
+    font-weight: 700;
+    box-shadow: inset 0 3px 0 var(--topbar-line);
+  }
+
+  .tab-bar .notification-badge {
+    position: absolute;
+    top: 5px;
+    left: calc(50% + 6px);
+  }
+
+  /* iPhones zoom in on fields with smaller text. */
+  input:not([type='checkbox'], [type='radio']),
+  select,
+  textarea {
+    font-size: 16px !important;
   }
 }

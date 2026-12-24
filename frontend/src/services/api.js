@@ -1,8 +1,31 @@
-function authorizationHeader(credentials) {
+/** Used before the page knows who is signed in. */
+const ANY_ACCOUNT = { accountId: 'any' };
+
+let reportSignInExpired = () => {};
+
+/** `listener` receives the credentials that the server no longer accepts. */
+export function onSignInExpired(listener) {
+  reportSignInExpired = listener;
+}
+
+function basicAuthorization(credentials) {
   const value = `${credentials.username}:${credentials.password}`;
   const bytes = new TextEncoder().encode(value);
   const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join('');
   return `Basic ${btoa(binary)}`;
+}
+
+/** The browser adds the sign-in cookie. The server only accepts it with the account it belongs to. */
+function identify(credentials) {
+  if (!credentials) return {};
+  return credentials.password
+    ? { Authorization: basicAuthorization(credentials) }
+    : { 'X-Portal-Account': credentials.accountId };
+}
+
+function signInExpired(credentials) {
+  if (credentials !== ANY_ACCOUNT) reportSignInExpired(credentials);
+  return Object.assign(new Error('Your sign-in has expired. Sign in again.'), { status: 401 });
 }
 
 /** `credentials` is null for the few requests made before sign-in. */
@@ -10,15 +33,16 @@ async function request(path, credentials, options = {}) {
   const response = await fetch(path, {
     method: options.method ?? 'GET',
     body: options.body,
-    credentials: 'omit',
+    credentials: 'same-origin',
     headers: {
-      ...(credentials ? { Authorization: authorizationHeader(credentials) } : {}),
+      ...identify(credentials),
       ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
     },
   });
 
   if (!response.ok) {
     if (response.status === 401) {
+      if (credentials && !credentials.password) throw signInExpired(credentials);
       throw Object.assign(
         new Error('Sign-in failed. Check the email and password. If they are correct, contact your administrator.'),
         { status: 401 },
@@ -82,8 +106,18 @@ export function markNotificationRead(credentials, id) {
   return request(`/api/notifications/${encodeURIComponent(id)}/read`, credentials, { method: 'PUT' });
 }
 
-export function getCurrentUser(credentials) {
-  return request('/api/auth/me', credentials);
+/** Finds out who is still signed in when the page opens. Fails with status 401 if nobody is. */
+export function restoreSignIn() {
+  return request('/api/auth/me', ANY_ACCOUNT);
+}
+
+/** The password is only sent here; the server answers with a cookie that page scripts cannot read. */
+export function signIn(username, password, remember) {
+  return request(`/api/auth/session?remember=${remember}`, { username, password }, { method: 'POST' });
+}
+
+export function signOut() {
+  return request('/api/auth/session', null, { method: 'DELETE' });
 }
 
 export function updateProfile(credentials, profile) {
@@ -205,13 +239,13 @@ export function downloadAttachment(credentials, messageId) {
 
 async function download(path, credentials) {
   const response = await fetch(path, {
-    credentials: 'omit',
-    headers: { Authorization: authorizationHeader(credentials) },
+    credentials: 'same-origin',
+    headers: identify(credentials),
   });
 
   if (!response.ok) {
     if (response.status === 401) {
-      throw new Error('Your sign-in has expired. Sign in again.');
+      throw signInExpired(credentials);
     }
     throw new Error(`Could not download the document (${response.status}).`);
   }

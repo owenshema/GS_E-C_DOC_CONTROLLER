@@ -133,4 +133,8 @@ Email needs `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` and `MAIL
 
 Hosts that block email connections, such as Render's free plan, can send from Gmail through a Google script instead: follow the steps in `scripts/gmail-sender.gs`, including `MAIL_SCRIPT_URL`. It takes priority over the settings above. A personal Gmail account can send to 100 recipients a day this way.
 
+Signing in sets a cookie that page scripts cannot read, so refreshing keeps people signed in: until the browser closes (12 hours at most), or for 30 days with "Keep me signed in". Changing a password or disabling an account ends its other sign-ins.
+
+The portal can be installed as an app on phones and computers from the sign-in page or Settings. Browsers only allow this over HTTPS or on `localhost`. Documents are never kept on the device for offline use.
+
 The API supports authenticated profile and password updates, document upload, listing and search, folder assignment, download, deletion, document forwarding, upload notifications, and folder management. Admin-only endpoints support account creation and listing. The public health endpoint is `GET /api/health`.

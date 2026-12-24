@@ -10,7 +10,6 @@ import {
   deleteFolder,
   forwardDocument,
   getChangesVersion,
-  getCurrentUser,
   listContacts,
   listDocuments,
   listFolders,
@@ -18,13 +17,17 @@ import {
   listNotifications,
   listSentMessages,
   listUsers,
+  onSignInExpired,
   markMessageRead,
   markNotificationRead,
   moveDocument,
   resendInvitation,
   resetUserPassword,
+  restoreSignIn,
   sendMessage,
   setUserEnabled,
+  signIn,
+  signOut,
   uploadDocument,
   updateProfile,
   updateFolder,
@@ -35,6 +38,7 @@ import AcceptInvite from './components/AcceptInvite';
 import FilePreview from './components/FilePreview';
 import FolderUpload from './components/FolderUpload';
 import FolderWorkspace from './components/FolderWorkspace';
+import InstallApp from './components/InstallApp';
 import Inbox from './components/Inbox';
 import LanguageToggle from './components/LanguageToggle';
 import NoticeBar from './components/NoticeBar';
@@ -44,6 +48,7 @@ import ShowMore from './components/ShowMore';
 import ThemeToggle from './components/ThemeToggle';
 import useRaisedCard from './hooks/useRaisedCard';
 import useTheme from './hooks/useTheme';
+import { isInstalledApp, useInstallWay } from './install';
 
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
 const DOCUMENTS_PER_PAGE = 50;
@@ -80,13 +85,15 @@ function readInviteToken() {
   return new URLSearchParams(window.location.hash.slice(1)).get('invite') ?? '';
 }
 
-function Login({ onLogin, theme, onToggleTheme }) {
+function Login({ message, onLogin, theme, onToggleTheme }) {
   const [inviteToken, setInviteToken] = useState(readInviteToken);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  // The installed app is on a personal phone; a browser may be on a shared computer.
+  const [remember, setRemember] = useState(isInstalledApp);
   const [showForgotHelp, setShowForgotHelp] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(message);
 
   useEffect(() => {
     const readAgain = () => setInviteToken(readInviteToken());
@@ -104,9 +111,7 @@ function Login({ onLogin, theme, onToggleTheme }) {
     setBusy(true);
     setError('');
     try {
-      const credentials = { username: username.trim(), password };
-      const account = await getCurrentUser(credentials);
-      onLogin({ credentials, account });
+      onLogin(await signIn(username.trim(), password, remember));
     } catch (loginError) {
       setError(loginError.message);
     } finally {
@@ -147,6 +152,10 @@ function Login({ onLogin, theme, onToggleTheme }) {
             onChange={(event) => setPassword(event.target.value)}
             value={password}
           />
+          <label className="remember-me">
+            <input checked={remember} onChange={(event) => setRemember(event.target.checked)} type="checkbox" />
+            Keep me signed in on this device
+          </label>
           <button
             aria-expanded={showForgotHelp}
             className="forgot-password"
@@ -165,6 +174,7 @@ function Login({ onLogin, theme, onToggleTheme }) {
             {!busy && <span aria-hidden="true">→</span>}
           </button>
           <p className="login-help">Need an account? Contact your administrator.</p>
+          <InstallApp t={(key) => translate('en', key)} />
         </form>
         )}
       </div>
@@ -177,8 +187,10 @@ export default function App() {
   useRaisedCard();
   const [theme, toggleTheme] = useTheme();
   const [menuExpanded, setMenuExpanded] = useState(readMenuExpanded);
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const [credentials, setCredentials] = useState(null);
+  // 'checking' until the server has said whether someone is still signed in, or 'failed' if it cannot be reached.
+  const [restore, setRestore] = useState(() => (readInviteToken() ? 'done' : 'checking'));
+  const [loginMessage, setLoginMessage] = useState('');
   const [account, setAccount] = useState(null);
   const [page, setPage] = useState('dashboard');
   const [documents, setDocuments] = useState([]);
@@ -225,6 +237,49 @@ export default function App() {
     const matchesFolder = !selectedFolder || selectedFolderIds.has(document.folderId);
     return matchesSearch && matchesFolder;
   });
+
+  useEffect(() => {
+    if (restore !== 'checking') return undefined;
+    let active = true;
+    restoreSignIn()
+      .then((nextAccount) => {
+        if (!active) return;
+        const { page: lastPage = 'dashboard', folderId = '' } = window.history.state ?? {};
+        openAccount(nextAccount, lastPage, folderId);
+        setRestore('done');
+      })
+      .catch((error) => {
+        if (active) setRestore(error.status === 401 ? 'done' : 'failed');
+      });
+    return () => {
+      active = false;
+    };
+  }, [restore]);
+
+  useEffect(() => {
+    onSignInExpired((expired) => {
+      // Ignores late answers to requests made before signing out.
+      if (expired !== credentials) return;
+      clearAccount();
+      setLoginMessage('Your sign-in has expired. Sign in again.');
+    });
+  }, [credentials]);
+
+  // The Back button of a phone or browser closes a preview, or returns to the previous page or folder.
+  useEffect(() => {
+    if (!credentials) return undefined;
+    function goBack(event) {
+      if (preview || previewLoading) {
+        closePreview();
+        window.history.pushState({ page, folderId: activeFolderId }, '');
+      } else if (event.state?.page) {
+        setPage(event.state.page);
+        setActiveFolderId(event.state.folderId);
+      }
+    }
+    window.addEventListener('popstate', goBack);
+    return () => window.removeEventListener('popstate', goBack);
+  }, [credentials, page, activeFolderId, preview, previewLoading]);
 
   useEffect(() => {
     if (!credentials) return undefined;
@@ -349,31 +404,45 @@ export default function App() {
     }
   }, [menuExpanded]);
 
-  useEffect(() => {
-    if (!drawerOpen) return undefined;
-    function closeOnEscape(event) {
-      if (event.key === 'Escape') setDrawerOpen(false);
-    }
-    window.addEventListener('keydown', closeOnEscape);
-    return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [drawerOpen]);
-
-  function openPage(nextPage) {
+  /** Remembered in the browser's history, for the Back button and for refreshing. */
+  function openPage(nextPage, folderId = activeFolderId) {
+    if (nextPage === page && folderId === activeFolderId) return;
+    window.history.pushState({ page: nextPage, folderId }, '');
     setPage(nextPage);
-    setDrawerOpen(false);
+    setActiveFolderId(folderId);
+    window.scrollTo(0, 0);
   }
 
-  function handleLogin({ credentials: nextCredentials, account: nextAccount }) {
-    setCredentials(nextCredentials);
+  function handleLogin(nextAccount) {
+    setLoginMessage('');
+    openAccount(nextAccount, 'dashboard', '');
+  }
+
+  function openAccount(nextAccount, nextPage, folderId) {
+    window.history.replaceState({ page: nextPage, folderId }, '');
+    setCredentials({ accountId: nextAccount.id });
     setAccount(nextAccount);
     setDisplayName(nextAccount.displayName ?? nextAccount.username);
     setEmail(nextAccount.email ?? '');
     setLanguage(nextAccount.preferredLanguage === 'ko' ? 'ko' : 'en');
-    setPage('dashboard');
+    setPage(nextPage);
+    setActiveFolderId(folderId);
     setNotice(null);
   }
 
-  function handleLogout() {
+  async function handleLogout() {
+    try {
+      await signOut();
+    } catch (error) {
+      // The cookie is still valid, so saying "signed out" would be wrong.
+      setNotice({ type: 'error', text: error.message });
+      return;
+    }
+    clearAccount();
+  }
+
+  function clearAccount() {
+    window.history.replaceState(null, '');
     setCredentials(null);
     setAccount(null);
     setDocuments([]);
@@ -504,8 +573,6 @@ export default function App() {
         preferredLanguage: language,
       });
       setAccount(updatedAccount);
-      // Adding an email to an older account also changes its username.
-      setCredentials({ ...credentials, username: updatedAccount.username });
       setDisplayName(updatedAccount.displayName);
       setEmail(updatedAccount.email ?? '');
       setLanguage(updatedAccount.preferredLanguage);
@@ -537,7 +604,6 @@ export default function App() {
     event.preventDefault();
     await runAction(async () => {
       await changePassword(credentials, currentPassword, newPassword);
-      setCredentials({ ...credentials, password: newPassword });
       setCurrentPassword('');
       setNewPassword('');
       return t('passwordChanged');
@@ -721,7 +787,11 @@ export default function App() {
       }),
       onConfirm: () => runAction(async () => {
         await deleteFolder(credentials, folder.id, documentCount);
-        if (ids.has(activeFolderId)) setActiveFolderId(folder.parentId ?? '');
+        if (ids.has(activeFolderId)) {
+          const folderId = folder.parentId ?? '';
+          window.history.replaceState({ page, folderId }, '');
+          setActiveFolderId(folderId);
+        }
         if (ids.has(uploadFolder)) setUploadFolder('');
         if (ids.has(selectedFolder)) setSelectedFolder('');
         return t('folderDeleted', { name: folder.name });
@@ -729,8 +799,21 @@ export default function App() {
     });
   }
 
+  if (restore !== 'done') {
+    return (
+      <main className="login-page opening-page">
+        <img alt="GS E&C" className="login-logo" src="/gs-ec-logo.png" />
+        {restore === 'failed' && (
+          <>
+            <p role="alert">The portal cannot be reached. Check your connection, then try again.</p>
+            <button className="primary-button" onClick={() => setRestore('checking')} type="button">Try again</button>
+          </>
+        )}
+      </main>
+    );
+  }
   if (!credentials) {
-    return <Login onLogin={handleLogin} onToggleTheme={toggleTheme} theme={theme} />;
+    return <Login message={loginMessage} onLogin={handleLogin} onToggleTheme={toggleTheme} theme={theme} />;
   }
 
   const pages = [
@@ -743,8 +826,7 @@ export default function App() {
   const pageTitle = pages.find((item) => item.id === page)?.title ?? t('dashboard');
 
   return (
-    <div className={`app-shell ${menuExpanded ? 'menu-expanded' : ''} ${drawerOpen ? 'drawer-open' : ''}`}>
-      {drawerOpen && <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} />}
+    <div className={`app-shell ${menuExpanded ? 'menu-expanded' : ''}`}>
       <aside className="sidebar" id="sidebar">
         <button
           aria-controls="sidebar"
@@ -761,7 +843,10 @@ export default function App() {
           className="brand"
           href="#dashboard"
           aria-label={`GS E&C ${t('docPortal')} ${t('home')}`}
-          onClick={() => openPage('dashboard')}
+          onClick={(event) => {
+            event.preventDefault();
+            openPage('dashboard');
+          }}
         >
           <img alt="" className="brand-logo" src="/gs-ec-logo.png" />
           <span className="brand-name">{t('docPortal')}</span>
@@ -789,16 +874,7 @@ export default function App() {
 
       <main className={`main-content document-main ${page === 'folders' ? 'fit-screen' : ''}`}>
         <header className="topbar">
-          <button
-            aria-controls="sidebar"
-            aria-expanded={drawerOpen}
-            aria-label={t(drawerOpen ? 'collapseMenu' : 'expandMenu')}
-            className="menu-toggle topbar-toggle"
-            onClick={() => setDrawerOpen((value) => !value)}
-            type="button"
-          >
-            <span aria-hidden="true">☰</span>
-          </button>
+          <img alt="GS E&C" className="topbar-logo" src="/gs-ec-logo.png" />
           <span className="topbar-path">{t('workspacePath', { workspace: t('workspace'), page: pageTitle })}</span>
           <div className="topbar-actions">
             <LanguageToggle language={language} onChange={changeLanguage} t={t} />
@@ -806,7 +882,7 @@ export default function App() {
               formatDate={(value) => formatDate(value, language)}
               notifications={notifications}
               onOpenMessage={(message) => {
-                setPage('inbox');
+                openPage('inbox');
                 handleOpenMessage(message, true);
               }}
               onOpenNotification={openNotification}
@@ -858,7 +934,7 @@ export default function App() {
                     onClick={() => {
                       setSearch('');
                       setSelectedFolder('');
-                      setPage('documents');
+                      openPage('documents');
                     }}
                     type="button"
                   >
@@ -1180,7 +1256,7 @@ export default function App() {
             onEditName={setEditName}
             onSaveEdit={saveFolderEdit}
             onSelectFolder={(folderId) => {
-              setActiveFolderId(folderId);
+              openPage('folders', folderId);
               setUploadFolder(folderId);
             }}
             onUploadFiles={uploadFilesTo}
@@ -1294,6 +1370,7 @@ export default function App() {
                 <button className="primary-button" disabled={busy} type="submit">{t('updatePassword')}</button>
               </form>
             </article>
+            <InstallCard t={t} />
           </section>
         )}
 
@@ -1309,7 +1386,40 @@ export default function App() {
 
         <footer className="page-footer">GS E&amp;C {t('docPortal')}</footer>
       </main>
+
+      <nav aria-label={t('workspace')} className="tab-bar">
+        {pages.map((item) => (
+          <button
+            aria-current={page === item.id ? 'page' : undefined}
+            key={item.id}
+            onClick={() => openPage(item.id)}
+            type="button"
+          >
+            <span aria-hidden="true">{item.icon}</span>
+            {item.title}
+            {item.id === 'inbox' && unreadMessages.length > 0 && (
+              <span className="notification-badge">{unreadMessages.length}</span>
+            )}
+          </button>
+        ))}
+      </nav>
     </div>
+  );
+}
+
+function InstallCard({ t }) {
+  if (!useInstallWay()) return null;
+  return (
+    <article className="workspace-card settings-card">
+      <div className="section-title">
+        <div>
+          <p className="eyebrow">{t('mobileApp')}</p>
+          <h2>{t('installApp')}</h2>
+        </div>
+      </div>
+      <p className="settings-intro">{t('installHelp')}</p>
+      <InstallApp t={t} />
+    </article>
   );
 }
 

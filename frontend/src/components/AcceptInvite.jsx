@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { acceptInvitation, getCurrentUser, lookupInvitation } from '../services/api';
+import { acceptInvitation, lookupInvitation, signIn } from '../services/api';
 import PasswordField from './PasswordField';
 
 /** Where the link in an invitation email leads: the new user creates a password and is signed in. */
@@ -40,8 +40,7 @@ export default function AcceptInvite({ token, onClose, onLogin }) {
       return;
     }
     try {
-      const credentials = { username: invitation.username, password };
-      onLogin({ credentials, account: await getCurrentUser(credentials) });
+      onLogin(await signIn(invitation.username, password, false));
     } catch {
       // The password was saved, so the normal sign-in page is the way forward.
     }
