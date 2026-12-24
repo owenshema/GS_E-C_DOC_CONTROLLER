@@ -36,6 +36,7 @@ import FilePreview from './components/FilePreview';
 import FolderUpload from './components/FolderUpload';
 import FolderWorkspace from './components/FolderWorkspace';
 import Inbox from './components/Inbox';
+import LanguageToggle from './components/LanguageToggle';
 import NoticeBar from './components/NoticeBar';
 import NotificationBell from './components/NotificationBell';
 import PasswordField from './components/PasswordField';
@@ -512,6 +513,26 @@ export default function App() {
     });
   }
 
+  /** Switches at once and remembers the choice on the account, leaving unsaved changes in Settings alone. */
+  async function changeLanguage(nextLanguage) {
+    if (nextLanguage === language || busy) return;
+    const previousLanguage = language;
+    setLanguage(nextLanguage);
+    setBusy(true);
+    try {
+      setAccount(await updateProfile(credentials, {
+        displayName: account.displayName || account.username,
+        email: account.email || null,
+        preferredLanguage: nextLanguage,
+      }));
+    } catch (error) {
+      setLanguage(previousLanguage);
+      setNotice({ type: 'error', text: error.message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submitPasswordChange(event) {
     event.preventDefault();
     await runAction(async () => {
@@ -780,6 +801,7 @@ export default function App() {
           </button>
           <span className="topbar-path">{t('workspacePath', { workspace: t('workspace'), page: pageTitle })}</span>
           <div className="topbar-actions">
+            <LanguageToggle language={language} onChange={changeLanguage} t={t} />
             <NotificationBell
               formatDate={(value) => formatDate(value, language)}
               notifications={notifications}
@@ -793,7 +815,7 @@ export default function App() {
             />
             <ThemeToggle onToggle={toggleTheme} t={t} theme={theme} />
             <button className="text-button" onClick={handleLogout} type="button">
-              {t('signOut')} · {account.displayName || account.username}
+              {t('signOut')}<span className="topbar-user"> · {account.displayName || account.username}</span>
             </button>
           </div>
         </header>

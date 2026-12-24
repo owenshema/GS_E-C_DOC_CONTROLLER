@@ -2088,6 +2088,33 @@ a {
   transform: translateX(21px);
 }
 
+.language-toggle {
+  display: flex;
+  flex: 0 0 auto;
+  padding: 2px;
+  background: rgb(255 255 255 / 25%);
+  border-radius: 14px;
+}
+
+.language-toggle button {
+  min-height: 24px;
+  padding: 0 9px;
+  color: #fff;
+  background: transparent;
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.language-toggle button[aria-pressed='true'] {
+  color: #0c4c7b;
+  background: #fff;
+}
+
 .login-theme {
   position: absolute;
   z-index: 2;
@@ -2126,6 +2153,7 @@ a {
 .sidebar :focus-visible,
 .topbar .text-button:focus-visible,
 .bell-button:focus-visible,
+.language-toggle button:focus-visible,
 .theme-toggle:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
@@ -3674,4 +3702,29 @@ a.secondary-button {
 .slide-table-head tr:first-child {
   background: #e3e9f2;
   font-weight: 700;
+}
+
+/* The top bar on phones */
+.language-short {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .topbar-user,
+  .language-label {
+    display: none;
+  }
+
+  .language-short {
+    display: inline;
+  }
+
+  .topbar .topbar-actions {
+    gap: 8px;
+  }
+
+  .topbar .topbar-actions .text-button {
+    padding-left: 10px;
+    white-space: nowrap;
+  }
 }
