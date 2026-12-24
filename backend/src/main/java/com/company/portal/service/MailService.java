@@ -1,5 +1,6 @@
 package com.company.portal.service;
 
+import java.io.IOException;
 import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
@@ -23,17 +24,20 @@ public class MailService {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(MailService.class);
 
+    private final GmailScriptSender scriptSender;
     private final ObjectProvider<JavaMailSender> mailSenderProvider;
     private final String host;
     private final String fromAddress;
     private final boolean missingPassword;
 
     public MailService(
+            GmailScriptSender scriptSender,
             ObjectProvider<JavaMailSender> mailSenderProvider,
             @Value("${spring.mail.host:}") String host,
             @Value("${portal.mail.from:}") String fromAddress,
             @Value("${spring.mail.properties.mail.smtp.auth:true}") boolean authenticated,
             @Value("${spring.mail.password:}") String password) {
+        this.scriptSender = scriptSender;
         this.mailSenderProvider = mailSenderProvider;
         this.host = host;
         this.fromAddress = fromAddress;
@@ -41,7 +45,8 @@ public class MailService {
     }
 
     public boolean isConfigured() {
-        return !host.isBlank() && !fromAddress.isBlank() && !missingPassword;
+        return scriptSender.isConfigured()
+                || (!host.isBlank() && !fromAddress.isBlank() && !missingPassword);
     }
 
     public void requireConfigured() {
@@ -56,6 +61,10 @@ public class MailService {
     /** Sends one email, or throws a {@link ResponseStatusException} that is safe to show to the user. */
     public void send(Email email) {
         requireConfigured();
+        if (scriptSender.isConfigured()) {
+            sendWithScript(email);
+            return;
+        }
         try {
             JavaMailSender mailSender = mailSenderProvider.getObject();
             var message = mailSender.createMimeMessage();
@@ -86,6 +95,18 @@ public class MailService {
             throw new ResponseStatusException(
                     HttpStatus.BAD_GATEWAY,
                     "The email could not be sent. Check the address and the mail settings in .env.",
+                    exception);
+        }
+    }
+
+    private void sendWithScript(Email email) {
+        try {
+            scriptSender.send(email);
+        } catch (IOException exception) {
+            LOGGER.warn("Email could not be sent through Gmail: {}", exception.toString());
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "The email could not be sent. Ask your administrator to check the portal's email settings.",
                     exception);
         }
     }

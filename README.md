@@ -131,4 +131,6 @@ The Inbox sends messages, optionally with one attachment, to portal users and an
 
 Email needs `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` and `MAIL_FROM` in `.env`. For Gmail, `MAIL_PASSWORD` is a Google App Password. Set `PORTAL_BASE_URL` to the address users open, because new-account emails include it.
 
+Hosts that block email connections, such as Render's free plan, can send from Gmail through a Google script instead: follow the steps in `scripts/gmail-sender.gs`, then set `MAIL_SCRIPT_URL` and `MAIL_SCRIPT_KEY`. These take priority over the settings above. A personal Gmail account can send to 100 recipients a day this way.
+
 The API supports authenticated profile and password updates, document upload, listing and search, folder assignment, download, deletion, document forwarding, upload notifications, and folder management. Admin-only endpoints support account creation and listing. The public health endpoint is `GET /api/health`.
